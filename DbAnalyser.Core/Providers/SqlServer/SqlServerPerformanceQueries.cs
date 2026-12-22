@@ -67,61 +67,31 @@ public class SqlServerPerformanceQueries : IPerformanceQueries
             ORDER BY s.name, t.name, i.index_id
             """;
 
-        var items = new List<IndexInventoryItem>();
-
         try
         {
-            var dt = await provider.ExecuteQueryAsync(fullSql, ct);
-            foreach (DataRow row in dt.Rows)
-            {
-                items.Add(new IndexInventoryItem(
-                    SchemaName: row["SchemaName"]?.ToString() ?? "dbo",
-                    TableName: row["TableName"]?.ToString() ?? "",
-                    IndexName: row["IndexName"]?.ToString() ?? "",
-                    IndexType: row["IndexType"]?.ToString() ?? "",
-                    IsUnique: Convert.ToBoolean(row["IsUnique"]),
-                    IsClustered: Convert.ToBoolean(row["IsClustered"]),
-                    Columns: row["Columns"]?.ToString() ?? "",
-                    UserSeeks: Convert.ToInt64(row["UserSeeks"]),
-                    UserScans: Convert.ToInt64(row["UserScans"]),
-                    UserLookups: Convert.ToInt64(row["UserLookups"]),
-                    UserUpdates: Convert.ToInt64(row["UserUpdates"]),
-                    SizeKB: Convert.ToInt64(row["SizeKB"])));
-            }
-            return items;
+            return ReadIndexes(await provider.ExecuteQueryAsync(fullSql, ct), withUsage: true);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // DMV access failed — try catalog-only
+            // Usage and sizes need a permission of their own. If the cause is another one, this fails as well.
+            return ReadIndexes(await provider.ExecuteQueryAsync(fallbackSql, ct), withUsage: false);
         }
-
-        try
-        {
-            var dt = await provider.ExecuteQueryAsync(fallbackSql, ct);
-            foreach (DataRow row in dt.Rows)
-            {
-                items.Add(new IndexInventoryItem(
-                    SchemaName: row["SchemaName"]?.ToString() ?? "dbo",
-                    TableName: row["TableName"]?.ToString() ?? "",
-                    IndexName: row["IndexName"]?.ToString() ?? "",
-                    IndexType: row["IndexType"]?.ToString() ?? "",
-                    IsUnique: Convert.ToBoolean(row["IsUnique"]),
-                    IsClustered: Convert.ToBoolean(row["IsClustered"]),
-                    Columns: row["Columns"]?.ToString() ?? "",
-                    UserSeeks: null,
-                    UserScans: null,
-                    UserLookups: null,
-                    UserUpdates: null,
-                    SizeKB: 0));
-            }
-        }
-        catch
-        {
-            // Both queries failed — return empty inventory
-        }
-
-        return items;
     }
+
+    private static List<IndexInventoryItem> ReadIndexes(DataTable data, bool withUsage) =>
+        data.Rows.Cast<DataRow>().Select(row => new IndexInventoryItem(
+            SchemaName: row["SchemaName"]?.ToString() ?? "dbo",
+            TableName: row["TableName"]?.ToString() ?? "",
+            IndexName: row["IndexName"]?.ToString() ?? "",
+            IndexType: row["IndexType"]?.ToString() ?? "",
+            IsUnique: Convert.ToBoolean(row["IsUnique"]),
+            IsClustered: Convert.ToBoolean(row["IsClustered"]),
+            Columns: row["Columns"]?.ToString() ?? "",
+            UserSeeks: withUsage ? Convert.ToInt64(row["UserSeeks"]) : null,
+            UserScans: withUsage ? Convert.ToInt64(row["UserScans"]) : null,
+            UserLookups: withUsage ? Convert.ToInt64(row["UserLookups"]) : null,
+            UserUpdates: withUsage ? Convert.ToInt64(row["UserUpdates"]) : null,
+            SizeKB: withUsage ? Convert.ToInt64(row["SizeKB"]) : 0)).ToList();
 
     public async Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct)
     {

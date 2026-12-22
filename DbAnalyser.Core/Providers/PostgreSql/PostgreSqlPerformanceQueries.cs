@@ -25,36 +25,30 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
             JOIN pg_am am ON i.relam = am.oid
             JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
             LEFT JOIN pg_stat_user_indexes s ON s.indexrelid = i.oid
-            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+            -- names starting with pg_ are reserved, such as pg_toast, where long values are stored
+            WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
               AND i.relname IS NOT NULL
             GROUP BY n.nspname, t.relname, i.relname, am.amname, ix.indisunique,
                      ix.indisclustered, s.idx_scan, i.oid
             ORDER BY n.nspname, t.relname, i.relname
             """;
 
-        try
-        {
-            var dt = await provider.ExecuteQueryAsync(sql, ct);
-            return dt.Rows.Cast<DataRow>().Select(row => new IndexInventoryItem(
-                SchemaName: row["schema_name"]?.ToString() ?? "public",
-                TableName: row["table_name"]?.ToString() ?? "",
-                IndexName: row["index_name"]?.ToString() ?? "",
-                IndexType: row["index_type"]?.ToString() ?? "",
-                IsUnique: Convert.ToBoolean(row["is_unique"]),
-                IsClustered: Convert.ToBoolean(row["is_clustered"]),
-                Columns: row["columns"]?.ToString() ?? "",
-                // PostgreSQL only counts how often an index was used in total
-                UserSeeks: null,
-                UserScans: Convert.ToInt64(row["idx_scan"]),
-                UserLookups: null,
-                UserUpdates: null,
-                SizeKB: Convert.ToInt64(row["size_kb"])
-            )).ToList();
-        }
-        catch
-        {
-            return [];
-        }
+        var dt = await provider.ExecuteQueryAsync(sql, ct);
+        return dt.Rows.Cast<DataRow>().Select(row => new IndexInventoryItem(
+            SchemaName: row["schema_name"]?.ToString() ?? "public",
+            TableName: row["table_name"]?.ToString() ?? "",
+            IndexName: row["index_name"]?.ToString() ?? "",
+            IndexType: row["index_type"]?.ToString() ?? "",
+            IsUnique: Convert.ToBoolean(row["is_unique"]),
+            IsClustered: Convert.ToBoolean(row["is_clustered"]),
+            Columns: row["columns"]?.ToString() ?? "",
+            // PostgreSQL only counts how often an index was used in total
+            UserSeeks: null,
+            UserScans: Convert.ToInt64(row["idx_scan"]),
+            UserLookups: null,
+            UserUpdates: null,
+            SizeKB: Convert.ToInt64(row["size_kb"])
+        )).ToList();
     }
 
     public Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct) =>
