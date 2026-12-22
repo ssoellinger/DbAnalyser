@@ -6,7 +6,7 @@ import { formatColumnType } from '../shared/formatColumnType';
 import { generateTableDdl, generateJobDdl, generateSequenceDdl, generateUdtDdl, generateSynonymDdl } from '../code/tableDdlGenerator';
 import {
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec,
 } from './queryHelpers';
 
 interface QueryExplorerProps {
@@ -95,10 +95,7 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
       {isExecutable && (
         <>
           <MenuItem label={providerType === 'oracle' ? 'CALL' : 'EXEC'} onClick={() => {
-            const execSql = providerType === 'oracle'
-              ? `BEGIN ${ref2}; END;\n/\n`
-              : `EXEC ${ref2};\n`;
-            onAction(execSql, db); onClose();
+            onAction(generateExec(ref2, providerType, item.definition), db); onClose();
           }} />
           <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
         </>
@@ -294,8 +291,7 @@ export function QueryExplorer({ onInsertText, onOpenInNewTab }: QueryExplorerPro
       if (insertMode === 'newtab' && item.tableInfo) onOpenInNewTab(generateSelectTop(item.tableInfo, 1000, providerType), item.databaseName);
       else onInsertText(ref);
     } else if (item.type === 'Procedure' || item.type === 'Function') {
-      const execSql = providerType === 'oracle' ? `BEGIN ${ref}; END;\n/\n` : `EXEC ${ref};\n`;
-      if (insertMode === 'newtab') onOpenInNewTab(execSql, item.databaseName);
+      if (insertMode === 'newtab') onOpenInNewTab(generateExec(ref, providerType, item.definition), item.databaseName);
       else onInsertText(ref);
     } else {
       onInsertText(ref);

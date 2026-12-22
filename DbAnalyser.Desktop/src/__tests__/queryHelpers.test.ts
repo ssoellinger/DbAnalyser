@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   getStatementAtCursor,
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec,
 } from '../components/query/queryHelpers';
 import type { TableInfo } from '../api/types';
 
@@ -186,5 +186,16 @@ describe('Oracle SQL generation', () => {
       { name: 'Name', dataType: 'varchar' },
     ]);
     expect(generateColumnList(t, 'oracle')).toBe('"Id", "Name"');
+  });
+});
+
+describe('generateExec', () => {
+  it('runs a procedure', () => {
+    expect(generateExec('[dbo].[P]', 'sqlserver')).toBe('EXEC [dbo].[P];\n');
+    expect(generateExec('"HR"."P"', 'oracle', 'PROCEDURE P AS')).toContain('BEGIN "HR"."P"; END;');
+  });
+
+  it('leaves room for the member of an Oracle package', () => {
+    expect(generateExec('"HR"."K"', 'oracle', 'PACKAGE K AS')).toContain('BEGIN "HR"."K".; END;');
   });
 });

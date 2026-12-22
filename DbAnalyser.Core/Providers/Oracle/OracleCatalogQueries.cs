@@ -159,84 +159,50 @@ public class OracleCatalogQueries : ICatalogQueries
 
     public async Task<List<StoredProcRow>> GetStoredProceduresAsync(IDbProvider provider, CancellationToken ct)
     {
-        var data = await provider.ExecuteQueryAsync($"""
-            SELECT
-                p.OWNER AS SchemaName,
-                p.OBJECT_NAME AS ProcName,
-                o.LAST_DDL_TIME AS LastModified
-            FROM ALL_PROCEDURES p
-            JOIN ALL_OBJECTS o ON p.OBJECT_NAME = o.OBJECT_NAME AND p.OWNER = o.OWNER AND o.OBJECT_TYPE = 'PROCEDURE'
-            WHERE p.OBJECT_TYPE = 'PROCEDURE'
-            {SchemaFilter(provider, "p.OWNER")}
-            ORDER BY p.OWNER, p.OBJECT_NAME
-            """, ct);
-
-        var procs = new List<StoredProcRow>();
-        foreach (DataRow r in data.Rows)
-        {
-            var schema = r["SchemaName"].ToString()!;
-            var name = r["ProcName"].ToString()!;
-            var modified = r["LastModified"] is DBNull ? null : (DateTime?)Convert.ToDateTime(r["LastModified"]);
-
-            // Get source code from ALL_SOURCE
-            string definition;
-            try
-            {
-                var srcData = await provider.ExecuteQueryAsync(
-                    $"SELECT TEXT FROM ALL_SOURCE WHERE OWNER = '{schema.Replace("'", "''")}' AND NAME = '{name.Replace("'", "''")}' AND TYPE = 'PROCEDURE' ORDER BY LINE", ct);
-                definition = string.Join("", srcData.Rows.Cast<DataRow>().Select(sr => sr["TEXT"].ToString()));
-                if (string.IsNullOrWhiteSpace(definition))
-                    definition = $"-- No source available for {schema}.{name}";
-            }
-            catch
-            {
-                definition = $"-- Unable to retrieve source for {schema}.{name}";
-            }
-
-            procs.Add(new StoredProcRow(SchemaName: schema, ProcedureName: name, Definition: definition, LastModified: modified));
-        }
-        return procs;
+        // Packages are listed here as well: they group procedures and functions and are called the same way
+        var units = await GetProgramUnitsAsync(provider, "'PROCEDURE', 'PACKAGE'", "'PROCEDURE', 'PACKAGE', 'PACKAGE BODY'", ct);
+        return units.Select(u => new StoredProcRow(u.Schema, u.Name, u.Definition, u.LastModified)).ToList();
     }
 
     public async Task<List<FunctionRow>> GetFunctionsAsync(IDbProvider provider, CancellationToken ct)
     {
-        var data = await provider.ExecuteQueryAsync($"""
-            SELECT
-                p.OWNER AS SchemaName,
-                p.OBJECT_NAME AS FuncName,
-                'FUNCTION' AS FuncType,
-                o.LAST_DDL_TIME AS LastModified
-            FROM ALL_PROCEDURES p
-            JOIN ALL_OBJECTS o ON p.OBJECT_NAME = o.OBJECT_NAME AND p.OWNER = o.OWNER AND o.OBJECT_TYPE = 'FUNCTION'
-            WHERE p.OBJECT_TYPE = 'FUNCTION'
-            {SchemaFilter(provider, "p.OWNER")}
-            ORDER BY p.OWNER, p.OBJECT_NAME
+        var units = await GetProgramUnitsAsync(provider, "'FUNCTION'", "'FUNCTION'", ct);
+        return units.Select(u => new FunctionRow(u.Schema, u.Name, "FUNCTION", u.Definition, u.LastModified)).ToList();
+    }
+
+    private static async Task<List<(string Schema, string Name, string Definition, DateTime? LastModified)>> GetProgramUnitsAsync(
+        IDbProvider provider, string objectTypes, string sourceTypes, CancellationToken ct)
+    {
+        var objects = await provider.ExecuteQueryAsync($"""
+            SELECT o.OWNER, o.OBJECT_NAME, o.LAST_DDL_TIME
+            FROM ALL_OBJECTS o
+            WHERE o.OBJECT_TYPE IN ({objectTypes})
+            {SchemaFilter(provider, "o.OWNER")}
+            ORDER BY o.OWNER, o.OBJECT_NAME
             """, ct);
 
-        var funcs = new List<FunctionRow>();
-        foreach (DataRow r in data.Rows)
+        // 'PACKAGE' sorts before 'PACKAGE BODY', so the specification comes first
+        var source = await provider.ExecuteQueryAsync($"""
+            SELECT s.OWNER, s.NAME, s.TYPE, s.TEXT
+            FROM ALL_SOURCE s
+            WHERE s.TYPE IN ({sourceTypes})
+            {SchemaFilter(provider, "s.OWNER")}
+            ORDER BY s.OWNER, s.NAME, s.TYPE, s.LINE
+            """, ct);
+        var definitions = source.Rows.Cast<DataRow>()
+            .GroupBy(r => (r["OWNER"].ToString()!, r["NAME"].ToString()!))
+            .ToDictionary(g => g.Key, g => string.Join("\n/\n\n", g
+                .GroupBy(r => r["TYPE"].ToString())
+                .Select(part => string.Concat(part.Select(r => r["TEXT"].ToString())).TrimEnd())));
+
+        return objects.Rows.Cast<DataRow>().Select(r =>
         {
-            var schema = r["SchemaName"].ToString()!;
-            var name = r["FuncName"].ToString()!;
-            var modified = r["LastModified"] is DBNull ? null : (DateTime?)Convert.ToDateTime(r["LastModified"]);
-
-            string definition;
-            try
-            {
-                var srcData = await provider.ExecuteQueryAsync(
-                    $"SELECT TEXT FROM ALL_SOURCE WHERE OWNER = '{schema.Replace("'", "''")}' AND NAME = '{name.Replace("'", "''")}' AND TYPE = 'FUNCTION' ORDER BY LINE", ct);
-                definition = string.Join("", srcData.Rows.Cast<DataRow>().Select(sr => sr["TEXT"].ToString()));
-                if (string.IsNullOrWhiteSpace(definition))
-                    definition = $"-- No source available for {schema}.{name}";
-            }
-            catch
-            {
-                definition = $"-- Unable to retrieve source for {schema}.{name}";
-            }
-
-            funcs.Add(new FunctionRow(SchemaName: schema, FunctionName: name, FunctionType: "FUNCTION", Definition: definition, LastModified: modified));
-        }
-        return funcs;
+            var schema = r["OWNER"].ToString()!;
+            var name = r["OBJECT_NAME"].ToString()!;
+            return (schema, name,
+                definitions.GetValueOrDefault((schema, name)) ?? $"-- No source available for {schema}.{name}",
+                r["LAST_DDL_TIME"] is DBNull ? null : (DateTime?)Convert.ToDateTime(r["LAST_DDL_TIME"]));
+        }).ToList();
     }
 
     public async Task<List<TriggerRow>> GetTriggersAsync(IDbProvider provider, CancellationToken ct)

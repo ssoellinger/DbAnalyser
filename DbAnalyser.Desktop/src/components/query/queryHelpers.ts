@@ -185,6 +185,13 @@ function tableRef(table: TableInfo, provider?: string): string {
   return `${q(table.schemaName, provider)}.${q(table.tableName, provider)}`;
 }
 
+/** Statement that runs a procedure or function. A package cannot be run itself, only what it contains. */
+export function generateExec(ref: string, provider: string, definition?: string): string {
+  if (provider !== 'oracle') return `EXEC ${ref};\n`;
+  const member = /^\s*package\b/i.test(definition ?? '') ? '.' : '';
+  return `BEGIN ${ref}${member}; END;\n/\n`;
+}
+
 export function generateSelectTop(table: TableInfo, n = 1000, provider?: string): string {
   const ref = tableRef(table, provider);
   if (provider === 'oracle') return `SELECT *\nFROM ${ref}\nOFFSET 0 ROWS FETCH NEXT ${n} ROWS ONLY\n`;
