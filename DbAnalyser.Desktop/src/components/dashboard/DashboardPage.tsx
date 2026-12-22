@@ -42,11 +42,12 @@ export function DashboardPage() {
   const navigate = useNavigate();
 
   // Primary: always load schema
-  const { status: schemaStatus } = useAnalyzer('schema');
+  const { status: schemaStatus, error: schemaError } = useAnalyzer('schema');
 
   // Auto-trigger relationships after schema loads (skip in file sessions)
   const runAnalyzer = useStore((s) => s.runAnalyzer);
   const relsStatus = useStore((s) => s.analyzerStatus.relationships);
+  const relsError = useStore((s) => s.analyzerErrors.relationships);
   const isFileSession = useStore((s) => s.isFileSession);
   useEffect(() => {
     if (schemaStatus === 'loaded' && relsStatus === 'idle' && !isFileSession) {
@@ -98,7 +99,9 @@ export function DashboardPage() {
 
   const progress = useStore((s) => s.progress);
   const schemaLoading = schemaStatus === 'loading' || schemaStatus === 'idle';
-  const relsLoading = relsStatus === 'loading' || relsStatus === 'idle';
+  // Relationships only start after the schema has loaded
+  const relsLoading = relsStatus === 'loading' || (relsStatus === 'idle' && schemaStatus !== 'error');
+  const failed = schemaStatus === 'error' ? 'schema' : relsStatus === 'error' ? 'relationships' : null;
   const isLoading = schemaLoading || relsLoading;
 
   return (
@@ -136,6 +139,20 @@ export function DashboardPage() {
               </p>
             </>
           )}
+        </div>
+      )}
+
+      {failed && (
+        <div className="bg-bg-card border border-border rounded-lg p-4 flex items-center justify-between gap-4">
+          <p className="text-sm text-severity-error">
+            {(failed === 'schema' ? schemaError : relsError) ?? `Failed to load ${failed}`}
+          </p>
+          <button
+            onClick={() => runAnalyzer(failed, true)}
+            className="px-4 py-2 rounded bg-accent text-bg-primary text-sm font-medium hover:bg-accent-hover transition-colors shrink-0"
+          >
+            Retry
+          </button>
         </div>
       )}
 
