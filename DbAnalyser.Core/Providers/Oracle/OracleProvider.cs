@@ -11,19 +11,25 @@ public class OracleProvider : IDbProvider
     private readonly ConcurrentDictionary<string, (OracleConnection Connection, OracleTransaction Transaction)> _transactions = new();
 
     public string ConnectionString => _connectionString;
-    public string DatabaseName => _connection?.Database ?? string.Empty;
+
+    /// <summary>Schema that catalog queries are limited to, or null for all accessible user schemas.</summary>
+    public string? Schema { get; private set; }
+
+    public string DatabaseName => Schema ?? _connection?.Database ?? string.Empty;
     public string ServerName => _connection?.DataSource ?? string.Empty;
 
     public async Task ConnectAsync(string connectionString, CancellationToken ct = default)
     {
         _connectionString = connectionString;
-        _connection = new OracleConnection(connectionString);
+        (var plain, Schema) = OracleSchemaScope.Parse(connectionString);
+        _connection = new OracleConnection(plain);
         await _connection.OpenAsync(ct);
     }
 
     public Task ChangeDatabaseAsync(string databaseName, CancellationToken ct = default)
     {
         // Oracle doesn't support changing databases — schemas are accessed via fully qualified names
+        Schema = string.IsNullOrEmpty(databaseName) ? null : databaseName;
         return Task.CompletedTask;
     }
 
@@ -77,7 +83,7 @@ public class OracleProvider : IDbProvider
 
     public async Task<List<DataTable>> ExecuteQueryMultipleAsync(string sql, string connectionStringOverride, int maxRows = 1000, int timeoutSeconds = 30, CancellationToken ct = default)
     {
-        await using var conn = new OracleConnection(connectionStringOverride);
+        await using var conn = new OracleConnection(OracleSchemaScope.Parse(connectionStringOverride).ConnectionString);
         await conn.OpenAsync(ct);
 
         await using var cmd = new OracleCommand(sql, conn);
@@ -98,7 +104,7 @@ public class OracleProvider : IDbProvider
         {
             try
             {
-                await using var planConn = new OracleConnection(connectionString);
+                await using var planConn = new OracleConnection(OracleSchemaScope.Parse(connectionString).ConnectionString);
                 await planConn.OpenAsync(ct);
 
                 await using var explainCmd = new OracleCommand($"EXPLAIN PLAN FOR {sql}", planConn) { CommandTimeout = timeoutSeconds };
@@ -124,7 +130,7 @@ public class OracleProvider : IDbProvider
         }
 
         // Normal execution
-        await using var conn = new OracleConnection(connectionString);
+        await using var conn = new OracleConnection(OracleSchemaScope.Parse(connectionString).ConnectionString);
         await conn.OpenAsync(ct);
 
         var limitedSql = SqlRowLimiter.ApplyRowLimitForOracle(sql, maxRows);
@@ -139,7 +145,7 @@ public class OracleProvider : IDbProvider
 
     public async Task<string> BeginTransactionAsync(string connectionString, CancellationToken ct = default)
     {
-        var conn = new OracleConnection(connectionString);
+        var conn = new OracleConnection(OracleSchemaScope.Parse(connectionString).ConnectionString);
         await conn.OpenAsync(ct);
         var txn = conn.BeginTransaction();
         var txnId = Guid.NewGuid().ToString("N")[..12];

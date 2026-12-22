@@ -7,6 +7,7 @@ import {
   useNodesState,
   useEdgesState,
   ReactFlowProvider,
+  Position,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useStore } from '../../hooks/useStore';
@@ -66,6 +67,9 @@ function LineageGraphInner() {
       nodes.push({
         id: name,
         position: { x: 0, y: 0 },
+        // Match the left-to-right layout
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
         data: { label: name.split('.').pop() ?? name },
         style: {
           background: isCenter ? '#4fc3f7' : color,

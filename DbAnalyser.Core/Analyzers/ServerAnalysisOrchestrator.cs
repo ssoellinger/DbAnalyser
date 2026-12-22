@@ -115,7 +115,7 @@ public class ServerAnalysisOrchestrator
                 }
 
                 // 3. Merge into unified result, stamping DatabaseName
-                MergeResult(merged, dbResult, dbName);
+                MergeResult(merged, dbResult, dbName, _bundle.Factory.DatabasesAreSchemas);
                 merged.Databases.Add(dbName);
 
                 if (onProgress is not null)
@@ -130,6 +130,8 @@ public class ServerAnalysisOrchestrator
 
         // 4. Post-merge: resolve cross-database external references
         ResolveCrossDatabaseReferences(merged);
+        if (_bundle.Factory.DatabasesAreSchemas)
+            LinkAcrossSchemas(merged);
 
         _logger.LogInformation("Server analysis completed — {Succeeded} succeeded, {Failed} failed",
             merged.Databases.Count, merged.FailedDatabases.Count);
@@ -137,8 +139,12 @@ public class ServerAnalysisOrchestrator
         return merged;
     }
 
-    private static void MergeResult(AnalysisResult merged, AnalysisResult dbResult, string dbName)
+    private static void MergeResult(AnalysisResult merged, AnalysisResult dbResult, string dbName, bool databasesAreSchemas)
     {
+        // When databases are schemas, an object's schema already says which database it belongs to
+        string DatabaseOf(string schemaName) => databasesAreSchemas ? schemaName : dbName;
+        string Qualify(string name) => QualifyName(name, DatabaseOf(name.Split('.')[0]));
+
         // Schema
         if (dbResult.Schema is not null && merged.Schema is not null)
         {
@@ -178,22 +184,22 @@ public class ServerAnalysisOrchestrator
                 dbResult.Relationships.ExplicitRelationships.Select(fk => fk with
                 {
                     FromDatabase = dbName,
-                    ToDatabase = fk.ToDatabase ?? dbName
+                    ToDatabase = fk.ToDatabase ?? DatabaseOf(fk.ToSchema)
                 }));
 
             merged.Relationships.ImplicitRelationships.AddRange(
                 dbResult.Relationships.ImplicitRelationships.Select(r => r with
                 {
                     FromDatabase = dbName,
-                    ToDatabase = r.ToDatabase ?? dbName
+                    ToDatabase = r.ToDatabase ?? DatabaseOf(r.ToSchema)
                 }));
 
             foreach (var dep in dbResult.Relationships.Dependencies)
             {
                 dep.DatabaseName = dbName;
-                dep.DependsOn = dep.DependsOn.Select(n => QualifyName(n, dbName)).ToList();
-                dep.ReferencedBy = dep.ReferencedBy.Select(n => QualifyName(n, dbName)).ToList();
-                dep.TransitiveImpact = dep.TransitiveImpact.Select(n => QualifyName(n, dbName)).ToList();
+                dep.DependsOn = dep.DependsOn.Select(Qualify).ToList();
+                dep.ReferencedBy = dep.ReferencedBy.Select(Qualify).ToList();
+                dep.TransitiveImpact = dep.TransitiveImpact.Select(Qualify).ToList();
             }
             merged.Relationships.Dependencies.AddRange(dbResult.Relationships.Dependencies);
 
@@ -201,7 +207,7 @@ public class ServerAnalysisOrchestrator
                 dbResult.Relationships.ViewDependencies.Select(d => d with
                 {
                     FromDatabase = dbName,
-                    ToDatabase = d.ToDatabase ?? dbName
+                    ToDatabase = d.ToDatabase ?? DatabaseOf(d.ToSchema)
                 }));
         }
 
@@ -236,6 +242,39 @@ public class ServerAnalysisOrchestrator
     {
         var dotCount = name.Count(c => c == '.');
         return dotCount >= 2 ? name : $"{dbName}.{name}";
+    }
+
+    /// <summary>
+    /// Each schema is analyzed on its own, so objects used from another schema don't know their
+    /// dependents yet. Adds those links and refreshes the transitive impact.
+    /// </summary>
+    private static void LinkAcrossSchemas(AnalysisResult merged)
+    {
+        if (merged.Relationships is null) return;
+
+        var byName = new Dictionary<string, TableDependency>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dep in merged.Relationships.Dependencies)
+            byName.TryAdd(dep.FullName, dep);
+
+        var linked = false;
+        foreach (var dep in merged.Relationships.Dependencies)
+        {
+            foreach (var target in dep.DependsOn)
+            {
+                if (byName.TryGetValue(target, out var targetDep)
+                    && !targetDep.ReferencedBy.Contains(dep.FullName, StringComparer.OrdinalIgnoreCase))
+                {
+                    targetDep.ReferencedBy.Add(dep.FullName);
+                    linked = true;
+                }
+            }
+        }
+
+        if (!linked) return;
+
+        foreach (var dep in merged.Relationships.Dependencies)
+            dep.TransitiveImpact = RelationshipAnalyzer.ComputeTransitiveImpact(dep.FullName, byName);
+        merged.Relationships.Dependencies.Sort((a, b) => b.ImportanceScore.CompareTo(a.ImportanceScore));
     }
 
     private static void ResolveCrossDatabaseReferences(AnalysisResult merged)

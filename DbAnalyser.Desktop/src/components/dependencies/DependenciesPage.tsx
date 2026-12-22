@@ -40,7 +40,8 @@ function DependencyGraphInner() {
     const items = [
       { key: 'fk', label: 'FK', count: rels.explicitRelationships.length, color: '#4fc3f7' },
     ];
-    const viewEdges = rels.viewDependencies.filter((d) => !d.isCrossDatabase);
+    const analyzed = new Set(rels.dependencies.filter((d) => !d.isExternal).map((d) => d.fullName));
+    const viewEdges = rels.viewDependencies.filter((d) => !d.isCrossDatabase || analyzed.has(d.toFullName));
     const byType: Record<string, number> = {};
     viewEdges.forEach((d) => { byType[d.fromType] = (byType[d.fromType] ?? 0) + 1; });
     Object.entries(byType).forEach(([type, count]) => {
@@ -109,7 +110,7 @@ function DependencyGraphInner() {
 
     // Object dependency edges (view deps)
     rels.viewDependencies
-      .filter((d) => !d.isCrossDatabase && activeEdges.has(d.fromType.toLowerCase()))
+      .filter((d) => activeEdges.has(d.fromType.toLowerCase()))
       .forEach((d) => {
         const from = d.fromFullName ?? `${d.fromSchema}.${d.fromName}`;
         const to = d.toFullName;

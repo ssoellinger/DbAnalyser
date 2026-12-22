@@ -29,7 +29,7 @@ export function computeLineage(
 
   // Also include object dependencies
   objectDependencies.forEach((od) => {
-    const from = `${od.fromSchema}.${od.fromName}`;
+    const from = od.fromFullName;
     const to = od.toFullName;
     if (!forwardAdj.has(from)) forwardAdj.set(from, new Set());
     forwardAdj.get(from)!.add(to);

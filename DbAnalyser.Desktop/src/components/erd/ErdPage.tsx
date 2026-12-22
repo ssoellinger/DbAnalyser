@@ -325,7 +325,6 @@ function ErdGraphInner() {
 
       // Object dependency edges (dashed)
       rels.viewDependencies
-        .filter((d) => !d.isCrossDatabase)
         .forEach((d, i) => {
           const from = d.fromFullName ?? `${d.fromSchema}.${d.fromName}`;
           const to = d.toFullName;

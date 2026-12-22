@@ -437,7 +437,7 @@ public partial class RelationshipAnalyzer : IAnalyzer
             .ToList();
     }
 
-    private List<string> ComputeTransitiveImpact(
+    internal static List<string> ComputeTransitiveImpact(
         string tableName,
         Dictionary<string, TableDependency> deps)
     {

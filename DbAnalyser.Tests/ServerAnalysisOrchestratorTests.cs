@@ -544,4 +544,37 @@ public class ServerAnalysisOrchestratorTests
 
         Assert.Equal(["schema", "profiling"], callOrder);
     }
+
+    [Fact]
+    public async Task RunAsync_WhenDatabasesAreSchemas_LinksObjectsAcrossSchemas()
+    {
+        var bundle = CreateBundle("ora", ["APP", "HR"]);
+        bundle.Factory.DatabasesAreSchemas.Returns(true);
+        bundle.Factory.CreateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ci => Task.FromResult(CreateProvider("ora", ci.ArgAt<string>(0).Split("Database=")[1])));
+
+        // APP.V reads APP.ORDERS, which has a foreign key to HR.STAFF
+        var analyzer = CreateMockAnalyzer("relationships", (ctx, result) =>
+        {
+            result.Relationships = new RelationshipMap();
+            if (ctx.Provider.DatabaseName == "HR")
+            {
+                result.Relationships.Dependencies.Add(new TableDependency { SchemaName = "HR", TableName = "STAFF" });
+                return;
+            }
+            result.Relationships.ExplicitRelationships.Add(
+                new ForeignKeyInfo("FK", "APP", "ORDERS", "STAFF_ID", "HR", "STAFF", "ID", "NO ACTION", "NO ACTION"));
+            result.Relationships.Dependencies.Add(new TableDependency
+                { SchemaName = "APP", TableName = "ORDERS", DependsOn = ["HR.STAFF"], ReferencedBy = ["APP.V"], TransitiveImpact = ["APP.V"] });
+            result.Relationships.Dependencies.Add(new TableDependency
+                { SchemaName = "APP", TableName = "V", ObjectType = "View", DependsOn = ["APP.ORDERS"] });
+        });
+
+        var merged = await new ServerAnalysisOrchestrator([analyzer], bundle).RunAsync("x", ["relationships"]);
+
+        Assert.Equal("HR", Assert.Single(merged.Relationships!.ExplicitRelationships).ToDatabase);
+        var staff = Assert.Single(merged.Relationships.Dependencies, d => d.TableName == "STAFF");
+        Assert.Equal(["APP.APP.ORDERS"], staff.ReferencedBy);
+        Assert.Equal(["APP.APP.ORDERS", "APP.APP.V"], staff.TransitiveImpact);
+    }
 }

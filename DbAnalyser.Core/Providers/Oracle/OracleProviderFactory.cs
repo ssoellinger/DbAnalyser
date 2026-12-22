@@ -6,6 +6,7 @@ public class OracleProviderFactory : IDbProviderFactory
 {
     public string ProviderType => "oracle";
     public string DefaultSystemDatabase => "";
+    public bool DatabasesAreSchemas => true;
 
     public async Task<IDbProvider> CreateAsync(string connectionString, CancellationToken ct)
     {
@@ -16,8 +17,8 @@ public class OracleProviderFactory : IDbProviderFactory
 
     public string NormalizeConnectionString(string connectionString)
     {
-        var builder = new OracleConnectionStringBuilder(connectionString);
-        return builder.ConnectionString;
+        var (plain, schema) = OracleSchemaScope.Parse(connectionString);
+        return OracleSchemaScope.Apply(new OracleConnectionStringBuilder(plain).ConnectionString, schema);
     }
 
     public bool IsServerMode(string connectionString)
@@ -28,7 +29,7 @@ public class OracleProviderFactory : IDbProviderFactory
 
     public string SetDatabase(string connectionString, string databaseName)
     {
-        // Oracle doesn't switch databases — schemas are selected via query scope
-        return connectionString;
+        // Oracle doesn't switch databases — the provider scopes its catalog queries to this schema
+        return OracleSchemaScope.Apply(connectionString, databaseName);
     }
 }

@@ -4,13 +4,18 @@ namespace DbAnalyser.Providers.Oracle;
 
 public class OracleCatalogQueries : ICatalogQueries
 {
-    // Exclude Oracle system schemas
-    private const string SchemaFilter = @"
-        AND t.OWNER NOT IN ('SYS','SYSTEM','DBSNMP','OUTLN','DIP','ORACLE_OCM','APPQOSSYS',
+    // Oracle system schemas, plus PUBLIC (owner of public synonyms)
+    private const string SystemSchemas = @"'SYS','SYSTEM','DBSNMP','OUTLN','DIP','ORACLE_OCM','APPQOSSYS',
             'WMSYS','XDB','CTXSYS','ANONYMOUS','MDSYS','OLAPSYS','ORDDATA','ORDPLUGINS',
             'ORDSYS','SI_INFORMTN_SCHEMA','LBACSYS','DVSYS','AUDSYS','GSMADMIN_INTERNAL',
             'OJVMSYS','DVF','REMOTE_SCHEDULER_AGENT','DBSFWUSER','GSMCATUSER','GSMUSER',
-            'SYSBACKUP','SYSDG','SYSKM','SYSRAC','SYS$UMF','XS$NULL','GGSHAREDCAP')";
+            'SYSBACKUP','SYSDG','SYSKM','SYSRAC','SYS$UMF','XS$NULL','GGSHAREDCAP','PUBLIC'";
+
+    /// <summary>Limits a query to the provider's selected schema, or to all non-system schemas if none is selected.</summary>
+    private static string SchemaFilter(IDbProvider provider, string ownerColumn)
+        => provider is OracleProvider { Schema: { } schema }
+            ? $"AND {ownerColumn} = '{schema.Replace("'", "''")}'"
+            : $"AND {ownerColumn} NOT IN ({SystemSchemas})";
 
     private static string EscapeIdentifier(string name) => $"\"{name}\"";
 
@@ -41,7 +46,7 @@ public class OracleCatalogQueries : ICatalogQueries
                 WHERE ac.CONSTRAINT_TYPE = 'P'
             ) pk ON t.OWNER = pk.OWNER AND t.TABLE_NAME = pk.TABLE_NAME AND t.COLUMN_NAME = pk.COLUMN_NAME
             WHERE 1=1
-            {SchemaFilter.Replace("t.OWNER", "t.OWNER")}
+            {SchemaFilter(provider, "t.OWNER")}
             ORDER BY t.OWNER, t.TABLE_NAME, t.COLUMN_ID
             """, ct);
 
@@ -76,7 +81,7 @@ public class OracleCatalogQueries : ICatalogQueries
             FROM ALL_INDEXES i
             JOIN ALL_IND_COLUMNS ic ON i.INDEX_NAME = ic.INDEX_NAME AND i.OWNER = ic.INDEX_OWNER
             WHERE 1=1
-            {SchemaFilter.Replace("t.OWNER", "i.TABLE_OWNER")}
+            {SchemaFilter(provider, "i.TABLE_OWNER")}
             GROUP BY i.TABLE_OWNER, i.TABLE_NAME, i.INDEX_NAME, i.INDEX_TYPE, i.UNIQUENESS
             ORDER BY i.TABLE_OWNER, i.TABLE_NAME, i.INDEX_NAME
             """, ct);
@@ -110,7 +115,7 @@ public class OracleCatalogQueries : ICatalogQueries
             JOIN ALL_CONS_COLUMNS acc_to ON ac_ref.CONSTRAINT_NAME = acc_to.CONSTRAINT_NAME AND ac_ref.OWNER = acc_to.OWNER
                 AND acc_from.POSITION = acc_to.POSITION
             WHERE ac.CONSTRAINT_TYPE = 'R'
-            {SchemaFilter.Replace("t.OWNER", "ac.OWNER")}
+            {SchemaFilter(provider, "ac.OWNER")}
             ORDER BY ac.OWNER, ac.TABLE_NAME, ac.CONSTRAINT_NAME
             """, ct);
 
@@ -136,7 +141,7 @@ public class OracleCatalogQueries : ICatalogQueries
                 v.TEXT AS Definition
             FROM ALL_VIEWS v
             WHERE 1=1
-            {SchemaFilter.Replace("t.OWNER", "v.OWNER")}
+            {SchemaFilter(provider, "v.OWNER")}
             ORDER BY v.OWNER, v.VIEW_NAME
             """, ct);
 
@@ -161,7 +166,7 @@ public class OracleCatalogQueries : ICatalogQueries
             FROM ALL_PROCEDURES p
             JOIN ALL_OBJECTS o ON p.OBJECT_NAME = o.OBJECT_NAME AND p.OWNER = o.OWNER AND o.OBJECT_TYPE = 'PROCEDURE'
             WHERE p.OBJECT_TYPE = 'PROCEDURE'
-            {SchemaFilter.Replace("t.OWNER", "p.OWNER")}
+            {SchemaFilter(provider, "p.OWNER")}
             ORDER BY p.OWNER, p.OBJECT_NAME
             """, ct);
 
@@ -203,7 +208,7 @@ public class OracleCatalogQueries : ICatalogQueries
             FROM ALL_PROCEDURES p
             JOIN ALL_OBJECTS o ON p.OBJECT_NAME = o.OBJECT_NAME AND p.OWNER = o.OWNER AND o.OBJECT_TYPE = 'FUNCTION'
             WHERE p.OBJECT_TYPE = 'FUNCTION'
-            {SchemaFilter.Replace("t.OWNER", "p.OWNER")}
+            {SchemaFilter(provider, "p.OWNER")}
             ORDER BY p.OWNER, p.OBJECT_NAME
             """, ct);
 
@@ -247,14 +252,16 @@ public class OracleCatalogQueries : ICatalogQueries
                 t.TRIGGER_BODY AS Definition
             FROM ALL_TRIGGERS t
             WHERE 1=1
-            {SchemaFilter}
+            {SchemaFilter(provider, "t.OWNER")}
             ORDER BY t.OWNER, t.TRIGGER_NAME
             """, ct);
 
         return data.Rows.Cast<DataRow>().Select(r => new TriggerRow(
             SchemaName: r["SchemaName"].ToString()!,
             TriggerName: r["TriggerName"].ToString()!,
-            ParentTable: $"{r["ParentSchema"]}.{r["ParentTable"]}",
+            ParentTable: r["ParentSchema"].ToString() == r["SchemaName"].ToString()
+                ? r["ParentTable"].ToString()!
+                : $"{r["ParentSchema"]}.{r["ParentTable"]}",
             TriggerType: r["TriggerType"].ToString()!,
             TriggerEvents: r["TriggerEvents"].ToString()!,
             IsEnabled: Convert.ToInt32(r["IsEnabled"]) == 1,
@@ -270,7 +277,8 @@ public class OracleCatalogQueries : ICatalogQueries
                 s.SYNONYM_NAME AS SynonymName,
                 CASE WHEN s.TABLE_OWNER IS NOT NULL THEN s.TABLE_OWNER || '.' ELSE '' END || s.TABLE_NAME AS BaseObjectName
             FROM ALL_SYNONYMS s
-            WHERE s.OWNER NOT IN ('SYS','SYSTEM','PUBLIC')
+            WHERE 1=1
+            {SchemaFilter(provider, "s.OWNER")}
             ORDER BY s.OWNER, s.SYNONYM_NAME
             """, ct);
 
@@ -295,7 +303,7 @@ public class OracleCatalogQueries : ICatalogQueries
                 CASE WHEN s.CYCLE_FLAG = 'Y' THEN 1 ELSE 0 END AS IsCycling
             FROM ALL_SEQUENCES s
             WHERE 1=1
-            {SchemaFilter.Replace("t.OWNER", "s.SEQUENCE_OWNER")}
+            {SchemaFilter(provider, "s.SEQUENCE_OWNER")}
             ORDER BY s.SEQUENCE_OWNER, s.SEQUENCE_NAME
             """, ct);
 
@@ -344,8 +352,9 @@ public class OracleCatalogQueries : ICatalogQueries
                 d.REFERENCED_NAME AS ToName,
                 d.REFERENCED_TYPE AS ToType
             FROM ALL_DEPENDENCIES d
-            WHERE d.REFERENCED_OWNER != d.OWNER OR d.REFERENCED_NAME != d.NAME
-            {SchemaFilter.Replace("t.OWNER", "d.OWNER")}
+            WHERE (d.REFERENCED_OWNER != d.OWNER OR d.REFERENCED_NAME != d.NAME)
+            AND d.REFERENCED_OWNER NOT IN ({SystemSchemas})
+            {SchemaFilter(provider, "d.OWNER")}
             ORDER BY d.OWNER, d.NAME
             """, ct);
 

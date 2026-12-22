@@ -278,7 +278,7 @@ function SchemaTabContent({
     const counts = new Map<string, number>();
     for (const dep of relationships.viewDependencies) {
       if (dep.fromType === 'View') {
-        const key = `${dep.fromSchema}.${dep.fromName}`;
+        const key = dep.fromFullName;
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
     }

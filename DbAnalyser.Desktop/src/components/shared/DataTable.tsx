@@ -83,12 +83,10 @@ export function DataTable<T extends RowData>({
 
   const headerGroups = table.getHeaderGroups();
   const allColumns = table.getAllColumns();
-  const gridTemplate = useMemo(
-    () => enableColumnResizing
-      ? allColumns.map((col) => `${col.getSize()}px`).join(' ')
-      : allColumns.map(() => 'minmax(80px, 1fr)').join(' '),
-    [allColumns, enableColumnResizing],
-  );
+  // Not memoized: allColumns keeps its identity while column sizes change
+  const gridTemplate = enableColumnResizing
+    ? allColumns.map((col) => `${col.getSize()}px`).join(' ')
+    : allColumns.map(() => 'minmax(80px, 1fr)').join(' ');
 
   const rowStart = safePageIndex * pageSize + 1;
   const rowEnd = Math.min((safePageIndex + 1) * pageSize, allRows.length);
