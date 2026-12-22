@@ -6,6 +6,7 @@ import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
 import type { ColumnDef } from '../shared/tableFeatures';
 import type { IndexRecommendation, IndexInventoryItem } from '../../api/types';
+import { formatCount, formatSize } from './indexFormat';
 
 type Severity = 'error' | 'warning' | 'info';
 type Tab = 'inventory' | 'recommendations';
@@ -178,11 +179,9 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-function formatSize(kb: number): string {
-  if (kb === 0) return '—';
-  if (kb < 1024) return `${kb} KB`;
-  if (kb < 1024 * 1024) return `${(kb / 1024).toFixed(1)} MB`;
-  return `${(kb / (1024 * 1024)).toFixed(1)} GB`;
+function CountCell({ getValue }: { getValue: () => unknown }) {
+  const count = getValue() as number | null | undefined;
+  return <span className={count == null ? 'text-text-muted' : undefined}>{formatCount(count)}</span>;
 }
 
 function InventoryTab({ inventory }: { inventory: IndexInventoryItem[] }) {
@@ -207,22 +206,22 @@ function InventoryTab({ inventory }: { inventory: IndexInventoryItem[] }) {
       {
         header: 'Seeks',
         accessorKey: 'userSeeks',
-        cell: ({ getValue }) => (getValue() as number).toLocaleString(),
+        cell: CountCell,
       },
       {
         header: 'Scans',
         accessorKey: 'userScans',
-        cell: ({ getValue }) => (getValue() as number).toLocaleString(),
+        cell: CountCell,
       },
       {
         header: 'Lookups',
         accessorKey: 'userLookups',
-        cell: ({ getValue }) => (getValue() as number).toLocaleString(),
+        cell: CountCell,
       },
       {
         header: 'Updates',
         accessorKey: 'userUpdates',
-        cell: ({ getValue }) => (getValue() as number).toLocaleString(),
+        cell: CountCell,
       },
       {
         header: 'Size',

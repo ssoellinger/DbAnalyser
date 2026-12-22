@@ -60,11 +60,22 @@ public class OracleIndexingTests : IAsyncLifetime
         Assert.True(indexes[$"{_table}_PK"].IsUnique);
         Assert.False(indexes[$"{_table}_1"].IsUnique);
         Assert.All(indexes.Values, i => Assert.True(i.SizeKB > 0));
+
+        // Oracle does not count these, and the number of uses only if the user may read it
+        Assert.All(indexes.Values, i => Assert.Equal((null, null, null), (i.UserSeeks, i.UserLookups, i.UserUpdates)));
+        var usageIsReadable = await CanReadAsync("DBA_INDEX_USAGE");
+        Assert.All(indexes.Values, i => Assert.Equal(usageIsReadable, i.UserScans.HasValue));
         Assert.True(Assert.Single(result.IndexInventory!, i => i.TableName == Organized).IsClustered);
 
         // The primary key is also a prefix of index 3, but must not be suggested for removal
         var redundant = Assert.Single(result.IndexRecommendations!, r => r.TableName == _table);
         Assert.Equal(("Duplicate", $"{_table}_1"), (redundant.Category, redundant.IndexName));
+    }
+
+    private async Task<bool> CanReadAsync(string view)
+    {
+        try { await ExecuteAsync($"SELECT 1 FROM {view} WHERE ROWNUM = 1"); return true; }
+        catch (OracleException ex) when (ex.Number is 942 or 1031) { return false; }
     }
 
     private async Task ExecuteAsync(string sql)

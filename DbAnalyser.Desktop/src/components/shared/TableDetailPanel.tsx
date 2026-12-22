@@ -4,6 +4,7 @@ import { useStore } from '../../hooks/useStore';
 import { useCodeStore } from '../code/useCodeStore';
 import { generateTableDdl } from '../code/tableDdlGenerator';
 import { OBJECT_TYPE_COLORS } from '../../api/types';
+import { formatCount, formatSize } from '../indexing/indexFormat';
 import type { ForeignKeyInfo } from '../../api/types';
 import { formatColumnType } from './formatColumnType';
 
@@ -256,7 +257,7 @@ export function TableDetailPanel() {
             <Section title="Indexes" count={tableInfo.indexes.length || indexInventory.length}>
               <div className="space-y-2">
                 {(indexInventory.length > 0 ? indexInventory : tableInfo.indexes).map((idx, i) => {
-                  const inv = 'userSeeks' in idx ? idx : null;
+                  const inv = 'indexName' in idx ? idx : null;
                   return (
                     <div key={i} className="text-[11px]">
                       <div className="flex items-center gap-1">
@@ -273,7 +274,7 @@ export function TableDetailPanel() {
                       </div>
                       {inv && (
                         <div className="text-[10px] text-text-muted ml-4">
-                          Seeks: {inv.userSeeks.toLocaleString()} | Scans: {inv.userScans.toLocaleString()} | Size: {(inv.sizeKB / 1024).toFixed(1)}MB
+                          Seeks: {formatCount(inv.userSeeks)} | Scans: {formatCount(inv.userScans)} | Size: {formatSize(inv.sizeKB)}
                         </div>
                       )}
                     </div>

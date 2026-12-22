@@ -46,8 +46,7 @@ public class OraclePerformanceQueries : IPerformanceQueries
         var accesses = await TryReadByIndexAsync(provider, """
             SELECT OWNER, NAME AS INDEX_NAME, SUM(TOTAL_ACCESS_COUNT) AS VALUE
             FROM DBA_INDEX_USAGE GROUP BY OWNER, NAME
-            """, ct)
-            ?? [];
+            """, ct);
 
         return indexes.Rows.Cast<DataRow>().Select(r =>
         {
@@ -61,10 +60,10 @@ public class OraclePerformanceQueries : IPerformanceQueries
                 IsUnique: r["UNIQUENESS"].ToString() == "UNIQUE",
                 IsClustered: type == "IOT - TOP", // index-organized table: the index holds the rows
                 Columns: string.Join(", ", columns[key]),
-                UserSeeks: 0,
-                UserScans: accesses.GetValueOrDefault(key),
-                UserLookups: 0,
-                UserUpdates: 0,
+                UserSeeks: null,
+                UserScans: accesses?.GetValueOrDefault(key),
+                UserLookups: null,
+                UserUpdates: null,
                 SizeKB: sizes.GetValueOrDefault(key));
         }).ToList();
     }

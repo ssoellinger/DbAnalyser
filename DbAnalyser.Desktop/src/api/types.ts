@@ -308,10 +308,11 @@ export interface IndexInventoryItem {
   isUnique: boolean;
   isClustered: boolean;
   columns: string;
-  userSeeks: number;
-  userScans: number;
-  userLookups: number;
-  userUpdates: number;
+  /** Counts are missing when the database does not keep them or the user may not read them. */
+  userSeeks?: number | null;
+  userScans?: number | null;
+  userLookups?: number | null;
+  userUpdates?: number | null;
   sizeKB: number;
   databaseName?: string;
 }

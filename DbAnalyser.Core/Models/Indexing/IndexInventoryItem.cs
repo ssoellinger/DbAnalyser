@@ -8,10 +8,11 @@ public record IndexInventoryItem(
     bool IsUnique,
     bool IsClustered,
     string Columns,
-    long UserSeeks,
-    long UserScans,
-    long UserLookups,
-    long UserUpdates,
+    // Null when the database does not count this or the user may not read it
+    long? UserSeeks,
+    long? UserScans,
+    long? UserLookups,
+    long? UserUpdates,
     long SizeKB)
 {
     public string? DatabaseName { get; init; }
