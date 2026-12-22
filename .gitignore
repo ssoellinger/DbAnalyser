@@ -49,3 +49,6 @@ DbAnalyser.Desktop/.vite/
 DbAnalyser.Desktop/out/
 DbAnalyser.Desktop/dist/
 DbAnalyser.Desktop/resources/api/
+
+## Local passwords
+*.local.sql
