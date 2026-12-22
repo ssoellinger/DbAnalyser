@@ -13,7 +13,7 @@ public class OracleCatalogQueries : ICatalogQueries
             'SYSBACKUP','SYSDG','SYSKM','SYSRAC','SYS$UMF','XS$NULL','GGSHAREDCAP','PUBLIC'";
 
     /// <summary>Limits a query to the provider's selected schema, or to all non-system schemas if none is selected.</summary>
-    private static string SchemaFilter(IDbProvider provider, string ownerColumn)
+    internal static string SchemaFilter(IDbProvider provider, string ownerColumn)
         => provider is OracleProvider { Schema: { } schema }
             ? $"AND {ownerColumn} = '{schema.Replace("'", "''")}'"
             : $"AND {ownerColumn} NOT IN ({SystemSchemas})";

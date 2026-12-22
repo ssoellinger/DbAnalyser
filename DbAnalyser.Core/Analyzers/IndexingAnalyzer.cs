@@ -111,7 +111,11 @@ public class IndexingAnalyzer : IAnalyzer
                         .Select((col, idx) => string.Equals(col, longer.Columns[idx], StringComparison.OrdinalIgnoreCase))
                         .All(match => match);
 
-                    if (isPrefix)
+                    // A unique index also enforces its key, so only a non-unique one is redundant
+                    if (isPrefix && shorter.IsUnique && shorter.Columns.Count == longer.Columns.Count)
+                        (shorter, longer) = (longer, shorter);
+
+                    if (isPrefix && !shorter.IsUnique)
                     {
                         recommendations.Add(new IndexRecommendation(
                             Category: "Duplicate",
