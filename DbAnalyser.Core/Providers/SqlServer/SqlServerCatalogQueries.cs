@@ -436,10 +436,21 @@ public class SqlServerCatalogQueries : ICatalogQueries
     private static string EscapeIdentifier(string identifier) =>
         "[" + identifier.Replace("]", "]]") + "]";
 
+    public ColumnProfileLevel GetProfileLevel(string dataType) => dataType.ToLowerInvariant() switch
+    {
+        "int" or "bigint" or "smallint" or "tinyint" or "decimal" or "numeric" or "float" or "real"
+            or "money" or "smallmoney" or "char" or "varchar" or "nchar" or "nvarchar"
+            or "date" or "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset" or "time"
+            => ColumnProfileLevel.MinMax,
+        "bit" or "uniqueidentifier" => ColumnProfileLevel.DistinctCount,
+        // Includes text and ntext, which SQL Server cannot compare
+        _ => ColumnProfileLevel.NullCount
+    };
+
     public string BuildCountSql(string schema, string table) =>
         $"SELECT COUNT(*) FROM {EscapeIdentifier(schema)}.{EscapeIdentifier(table)}";
 
-    public string BuildColumnProfileSql(string schema, string table, string column, bool canMinMax) =>
+    public string BuildColumnProfileSql(string schema, string table, string column, bool canMinMax, string? dataType = null) =>
         canMinMax
             ? $"""
                SELECT

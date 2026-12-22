@@ -355,10 +355,21 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
     private static string EscapeIdentifier(string identifier) =>
         "\"" + identifier.Replace("\"", "\"\"") + "\"";
 
+    public ColumnProfileLevel GetProfileLevel(string dataType) => dataType.ToLowerInvariant() switch
+    {
+        "smallint" or "integer" or "bigint" or "numeric" or "real" or "double precision" or "money"
+            or "character" or "character varying" or "text" or "date"
+            or "timestamp without time zone" or "timestamp with time zone"
+            or "time without time zone" or "time with time zone"
+            => ColumnProfileLevel.MinMax,
+        "boolean" or "uuid" => ColumnProfileLevel.DistinctCount,
+        _ => ColumnProfileLevel.NullCount
+    };
+
     public string BuildCountSql(string schema, string table) =>
         $"SELECT COUNT(*) FROM {EscapeIdentifier(schema)}.{EscapeIdentifier(table)}";
 
-    public string BuildColumnProfileSql(string schema, string table, string column, bool canMinMax) =>
+    public string BuildColumnProfileSql(string schema, string table, string column, bool canMinMax, string? dataType = null) =>
         canMinMax
             ? $"""
                SELECT

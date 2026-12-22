@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.RegularExpressions;
 
 namespace DbAnalyser.Providers.Oracle;
 
@@ -389,18 +390,45 @@ public class OracleCatalogQueries : ICatalogQueries
         _ => "Table"
     };
 
+    public ColumnProfileLevel GetProfileLevel(string dataType) => BaseType(dataType) switch
+    {
+        "NUMBER" or "FLOAT" or "BINARY_FLOAT" or "BINARY_DOUBLE"
+            or "CHAR" or "NCHAR" or "VARCHAR2" or "NVARCHAR2"
+            or "DATE" or "TIMESTAMP" or "TIMESTAMP WITH TIME ZONE" or "TIMESTAMP WITH LOCAL TIME ZONE"
+            => ColumnProfileLevel.MinMax,
+        _ => ColumnProfileLevel.NullCount
+    };
+
+    // Oracle includes the precision in the name, e.g. "TIMESTAMP(6) WITH TIME ZONE"
+    private static string BaseType(string dataType) =>
+        Regex.Replace(dataType, @"\(\d+\)", "").ToUpperInvariant();
+
     public string BuildCountSql(string schema, string table)
         => $"SELECT COUNT(*) FROM {EscapeIdentifier(schema)}.{EscapeIdentifier(table)}";
 
-    public string BuildColumnProfileSql(string schema, string table, string column, bool canMinMax)
+    public string BuildColumnProfileSql(string schema, string table, string column, bool canMinMax, string? dataType = null)
     {
+        var name = EscapeIdentifier(column);
+
+        // A plain cast uses the session's date format, which can drop the time and the century
+        var dateFormat = BaseType(dataType ?? "") switch
+        {
+            "DATE" or "TIMESTAMP" or "TIMESTAMP WITH LOCAL TIME ZONE" => "YYYY-MM-DD HH24:MI:SS",
+            "TIMESTAMP WITH TIME ZONE" => "YYYY-MM-DD HH24:MI:SS TZH:TZM",
+            _ => null
+        };
+        string AsText(string value) => dateFormat is null
+            ? $"CAST({value} AS VARCHAR2(500))"
+            : $"TO_CHAR({value}, '{dateFormat}')";
+
         var minMax = canMinMax
-            ? $"CAST(MIN({EscapeIdentifier(column)}) AS VARCHAR2(500)) AS MinVal, CAST(MAX({EscapeIdentifier(column)}) AS VARCHAR2(500)) AS MaxVal"
+            ? $"{AsText($"MIN({name})")} AS MinVal, {AsText($"MAX({name})")} AS MaxVal"
             : "NULL AS MinVal, NULL AS MaxVal";
 
         return $"""
             SELECT
-                COUNT(DISTINCT {EscapeIdentifier(column)}) AS DistinctCount,
+                SUM(CASE WHEN {name} IS NULL THEN 1 ELSE 0 END) AS NullCount,
+                COUNT(DISTINCT {name}) AS DistinctCount,
                 {minMax}
             FROM {EscapeIdentifier(schema)}.{EscapeIdentifier(table)}
             """;

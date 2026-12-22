@@ -8,14 +8,6 @@ public class DataProfileAnalyzer : IAnalyzer
 {
     public string Name => "profiling";
 
-    private static readonly HashSet<string> ProfileableTypes =
-    [
-        "int", "bigint", "smallint", "tinyint", "decimal", "numeric", "float", "real", "money", "smallmoney",
-        "char", "varchar", "nchar", "nvarchar", "text", "ntext",
-        "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time",
-        "bit", "uniqueidentifier"
-    ];
-
     public async Task AnalyzeAsync(AnalysisContext context, AnalysisResult result, CancellationToken ct = default)
     {
         if (result.Schema is null)
@@ -86,8 +78,8 @@ public class DataProfileAnalyzer : IAnalyzer
             TotalCount = rowCount
         };
 
-        var baseType = column.DataType.ToLowerInvariant();
-        if (!ProfileableTypes.Contains(baseType))
+        var level = context.CatalogQueries.GetProfileLevel(column.DataType);
+        if (level == ColumnProfileLevel.NullCount)
         {
             if (column.IsNullable)
             {
@@ -102,8 +94,8 @@ public class DataProfileAnalyzer : IAnalyzer
             return colProfile;
         }
 
-        var canMinMax = baseType is not ("bit" or "text" or "ntext" or "uniqueidentifier");
-        var sql = context.CatalogQueries.BuildColumnProfileSql(schema, table, column.Name, canMinMax);
+        var sql = context.CatalogQueries.BuildColumnProfileSql(
+            schema, table, column.Name, level == ColumnProfileLevel.MinMax, column.DataType);
 
         var data = await context.Provider.ExecuteQueryAsync(sql, ct);
         if (data.Rows.Count > 0)

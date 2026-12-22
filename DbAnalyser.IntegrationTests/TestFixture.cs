@@ -14,6 +14,7 @@ public class TestFixture
 
     public string? ConnectionString { get; }
     public string OracleConnectionString { get; }
+    public string? PostgresConnectionString { get; }
 
     public TestFixture()
     {
@@ -29,6 +30,9 @@ public class TestFixture
         OracleConnectionString = config["DBANALYSER_ORACLE_CONNECTION_STRING"]
             ?? config["OracleConnectionString"]
             ?? DefaultOracleConnectionString;
+
+        PostgresConnectionString = config["DBANALYSER_POSTGRES_CONNECTION_STRING"]
+            ?? config["PostgresConnectionString"];
     }
 
     public bool IsAvailable => !string.IsNullOrWhiteSpace(ConnectionString);
