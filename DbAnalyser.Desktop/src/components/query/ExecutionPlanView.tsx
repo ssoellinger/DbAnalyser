@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
+import { parseOraclePlan } from './oraclePlan';
 
 // ── Plan node types ──
 
-interface PlanNode {
+export interface PlanNode {
   operator: string;
   detail: string;
   cost: string | null;
@@ -141,8 +142,14 @@ function parsePostgresPlan(text: string): PlanNode[] {
 
 // ── Operator type colors ──
 
+// Oracle names: only a full access reads everything, the other index scans look rows up
+const isOracleLookup = (lower: string) => /^index (unique|range|skip) scan|by (local |global )?index rowid|by user rowid/.test(lower);
+const isOracleFullRead = (lower: string) => /^(table|mat_view|mat_view rewrite) access (storage )?full|^index (storage )?(fast )?full scan/.test(lower);
+
 function getOperatorColor(op: string): string {
   const lower = op.toLowerCase();
+  if (isOracleLookup(lower)) return 'text-green-400';
+  if (isOracleFullRead(lower)) return 'text-amber-400';
   if (lower.includes('scan') || lower.includes('seq scan')) return 'text-amber-400';
   if (lower.includes('seek') || lower.includes('index scan') || lower.includes('index only')) return 'text-green-400';
   if (lower.includes('join') || lower.includes('nested loop') || lower.includes('merge') || lower.includes('hash')) return 'text-blue-400';
@@ -155,6 +162,8 @@ function getOperatorColor(op: string): string {
 
 function getOperatorIcon(op: string): string {
   const lower = op.toLowerCase();
+  if (isOracleLookup(lower)) return '\u{1F3AF}';
+  if (isOracleFullRead(lower)) return '\u{1F50D}';
   if (lower.includes('scan') || lower.includes('seq scan')) return '\u{1F50D}'; // magnifying glass - scan
   if (lower.includes('seek') || lower.includes('index scan') || lower.includes('index only')) return '\u{1F3AF}'; // target - seek
   if (lower.includes('join') || lower.includes('nested loop') || lower.includes('merge') || lower.includes('hash')) return '\u{1F517}'; // link
@@ -170,7 +179,9 @@ function getOperatorIcon(op: string): string {
 function PlanTreeNode({ node, isLast = false }: { node: PlanNode; isLast?: boolean }) {
   const [expanded, setExpanded] = useState(true);
   const hasChildren = node.children.length > 0;
-  const isScan = node.operator.toLowerCase().includes('scan') && !node.operator.toLowerCase().includes('seek');
+  const operator = node.operator.toLowerCase();
+  const isScan = isOracleFullRead(operator)
+    || (operator.includes('scan') && !operator.includes('seek') && !isOracleLookup(operator));
 
   return (
     <div className="select-text">
@@ -243,6 +254,7 @@ export function ExecutionPlanView({ planText, providerType }: ExecutionPlanViewP
   const nodes = useMemo(() => {
     if (!planText) return [];
     if (providerType === 'postgresql') return parsePostgresPlan(planText);
+    if (providerType === 'oracle') return parseOraclePlan(planText);
     return parseSqlServerPlan(planText);
   }, [planText, providerType]);
 
@@ -251,7 +263,7 @@ export function ExecutionPlanView({ planText, providerType }: ExecutionPlanViewP
     const warns: string[] = [];
     const walk = (n: PlanNode) => {
       const lower = n.operator.toLowerCase();
-      if ((lower.includes('table scan') || lower.includes('clustered index scan') || lower === 'seq scan') && n.rows) {
+      if ((lower.includes('table scan') || lower.includes('clustered index scan') || lower === 'seq scan' || lower.startsWith('table access full')) && n.rows) {
         const rows = parseInt(n.rows);
         if (rows > 1000) warns.push(`${n.operator} on ${n.detail || 'table'} (~${rows.toLocaleString()} rows)`);
       }
