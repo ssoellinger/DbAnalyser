@@ -188,13 +188,13 @@ import type { TableInfo } from '../../api/types';
 import { formatColumnType } from '../shared/formatColumnType';
 
 // Provider-aware identifier quoting
-function q(name: string, provider?: string): string {
+export function quoteName(name: string, provider?: string): string {
   if (provider === 'oracle' || provider === 'postgresql') return `"${name}"`;
   return `[${name}]`;
 }
 
 function tableRef(table: TableInfo, provider?: string): string {
-  return `${q(table.schemaName, provider)}.${q(table.tableName, provider)}`;
+  return `${quoteName(table.schemaName, provider)}.${quoteName(table.tableName, provider)}`;
 }
 
 /** Statement that runs a procedure or function. A package cannot be run itself, only what it contains. */
@@ -237,7 +237,7 @@ export function generateSelectCount(table: TableInfo, provider?: string): string
 
 export function generateInsertTemplate(table: TableInfo, provider?: string): string {
   const cols = table.columns.filter((c) => !c.isIdentity && !c.isComputed);
-  const colNames = cols.map((c) => q(c.name, provider)).join(', ');
+  const colNames = cols.map((c) => quoteName(c.name, provider)).join(', ');
   const dateFn = provider === 'oracle' ? 'SYSDATE' : provider === 'postgresql' ? 'NOW()' : 'GETDATE()';
   const values = cols.map((c) => {
     if (c.dataType.toLowerCase().includes('char') || c.dataType.toLowerCase().includes('text')) return `''`;
@@ -249,7 +249,7 @@ export function generateInsertTemplate(table: TableInfo, provider?: string): str
 }
 
 export function generateColumnList(table: TableInfo, provider?: string): string {
-  return table.columns.map((c) => q(c.name, provider)).join(', ');
+  return table.columns.map((c) => quoteName(c.name, provider)).join(', ');
 }
 
 export function generateTableRef(table: TableInfo, provider?: string): string {

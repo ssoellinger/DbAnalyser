@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   getStatementAtCursor,
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase, quoteName,
 } from '../components/query/queryHelpers';
 import type { TableInfo } from '../api/types';
 
@@ -197,6 +197,14 @@ describe('generateExec', () => {
 
   it('leaves room for the member of an Oracle package', () => {
     expect(generateExec('"HR"."K"', 'oracle', 'PACKAGE K AS')).toContain('BEGIN "HR"."K".; END;');
+  });
+});
+
+describe('quoteName', () => {
+  it('uses the quotes of the database', () => {
+    expect(quoteName('Id', 'sqlserver')).toBe('[Id]');
+    expect(quoteName('Id', 'oracle')).toBe('"Id"');
+    expect(quoteName('Id', 'postgresql')).toBe('"Id"');
   });
 });
 

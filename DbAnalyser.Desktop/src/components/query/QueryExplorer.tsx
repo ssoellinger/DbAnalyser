@@ -6,7 +6,7 @@ import { formatColumnType } from '../shared/formatColumnType';
 import { generateTableDdl, generateJobDdl, generateSequenceDdl, generateUdtDdl, generateSynonymDdl } from '../code/tableDdlGenerator';
 import {
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase, quoteName,
 } from './queryHelpers';
 
 interface QueryExplorerProps {
@@ -71,8 +71,7 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
   const item = menu.item;
   const isTableLike = item.type === 'Table' || item.type === 'View';
   const isExecutable = item.type === 'Procedure' || item.type === 'Function';
-  const qt = (name: string) => providerType === 'oracle' || providerType === 'postgresql' ? `"${name}"` : `[${name}]`;
-  const ref2 = `${qt(item.schemaName)}.${qt(item.label)}`;
+  const ref2 = `${quoteName(item.schemaName, providerType)}.${quoteName(item.label, providerType)}`;
 
   return (
     <div
@@ -301,7 +300,7 @@ export function QueryExplorer({ onInsertText, onOpenInNewTab }: QueryExplorerPro
   }
 
   function handleColumnClick(col: ColumnInfo) {
-    onInsertText(`[${col.name}]`);
+    onInsertText(quoteName(col.name, providerType));
   }
 
   const GROUP_ICONS: Record<string, string> = {
