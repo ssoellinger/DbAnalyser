@@ -130,9 +130,27 @@ public class SqlServerPerformanceQueries : IPerformanceQueries
                     UserScans: row["UserScans"] is DBNull ? null : Convert.ToInt64(row["UserScans"]));
             }).ToList();
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException) // see GetIndexingNoticeAsync
         {
             return [];
+        }
+    }
+
+    public async Task<string?> GetIndexingNoticeAsync(IDbProvider provider, CancellationToken ct)
+    {
+        try
+        {
+            await provider.ExecuteQueryAsync("""
+                SELECT (SELECT TOP 1 1 FROM sys.dm_db_missing_index_details) AS Suggestions,
+                       (SELECT TOP 1 1 FROM sys.dm_db_index_usage_stats) AS Usage
+                """, ct);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return "Usage counts, sizes and missing-index suggestions are not available. "
+                + $"SQL Server says: {ex.Message.ReplaceLineEndings(" ")} "
+                + "An administrator can allow it with GRANT VIEW SERVER STATE, or VIEW DATABASE STATE in Azure SQL Database.";
         }
     }
 

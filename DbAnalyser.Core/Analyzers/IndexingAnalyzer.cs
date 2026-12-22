@@ -17,6 +17,7 @@ public class IndexingAnalyzer : IAnalyzer
 
         var inventory = await context.PerformanceQueries.GetIndexInventoryAsync(context.Provider, ct);
         result.IndexInventory = inventory;
+        result.IndexingNotice = await context.PerformanceQueries.GetIndexingNoticeAsync(context.Provider, ct);
 
         // Detect unused from the inventory (non-clustered, non-unique, zero reads, has writes)
         foreach (var idx in inventory)

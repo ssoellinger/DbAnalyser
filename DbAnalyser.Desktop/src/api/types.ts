@@ -9,6 +9,8 @@ export interface AnalysisResult {
   qualityIssues: QualityIssue[] | null;
   usageAnalysis: UsageAnalysis | null;
   indexRecommendations: IndexRecommendation[] | null;
+  /** Why index usage or suggestions are missing. */
+  indexingNotice?: string | null;
   indexInventory: IndexInventoryItem[] | null;
   isServerMode: boolean;
   databases: string[];

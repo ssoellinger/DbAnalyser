@@ -227,6 +227,7 @@ public class ServerAnalysisOrchestrator
         }
 
         // Indexing
+        merged.IndexingNotice ??= dbResult.IndexingNotice;
         if (dbResult.IndexRecommendations is not null && merged.IndexRecommendations is not null)
         {
             merged.IndexRecommendations.AddRange(

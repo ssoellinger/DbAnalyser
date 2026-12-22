@@ -113,6 +113,7 @@ function IndexingContent({
   isServerMode?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>('inventory');
+  const notice = useStore((s) => s.result?.indexingNotice);
 
   return (
     <div className="space-y-6">
@@ -121,6 +122,10 @@ function IndexingContent({
           <h2 className="text-lg font-semibold text-text-primary">Indexing</h2>
           <RefreshButton onClick={refresh} loading={loading} />
         </div>
+      )}
+
+      {notice && (
+        <p className="text-sm text-text-secondary bg-bg-card border border-border rounded-lg px-4 py-3">{notice}</p>
       )}
 
       {/* Summary cards */}

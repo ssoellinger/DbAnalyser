@@ -18,6 +18,8 @@ public class AnalysisResult
     public UsageAnalysis? UsageAnalysis { get; set; }
     public List<IndexRecommendation>? IndexRecommendations { get; set; }
     public List<IndexInventoryItem>? IndexInventory { get; set; }
+    /// <summary>Why index usage or suggestions are missing, or null if they are complete.</summary>
+    public string? IndexingNotice { get; set; }
 
     // Server-wide analysis
     public bool IsServerMode { get; set; }

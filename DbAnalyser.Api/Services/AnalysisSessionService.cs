@@ -199,7 +199,7 @@ public class AnalysisSessionService : IAsyncDisposable
             case "relationships": result.Relationships = null; break;
             case "quality": result.QualityIssues = null; break;
             case "usage": result.UsageAnalysis = null; break;
-            case "indexing": result.IndexRecommendations = null; result.IndexInventory = null; break;
+            case "indexing": result.IndexRecommendations = null; result.IndexInventory = null; result.IndexingNotice = null; break;
         }
     }
 
@@ -584,6 +584,7 @@ public class AnalysisSessionService : IAsyncDisposable
                 break;
 
             case "indexing":
+                merged.IndexingNotice = dbResult.IndexingNotice;
                 merged.IndexRecommendations ??= [];
                 merged.IndexRecommendations.RemoveAll(r =>
                     string.Equals(r.DatabaseName, database, StringComparison.OrdinalIgnoreCase));

@@ -8,6 +8,8 @@ public interface IPerformanceQueries
     // Indexing
     Task<List<IndexInventoryItem>> GetIndexInventoryAsync(IDbProvider provider, CancellationToken ct);
     Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct);
+    /// <summary>Says why index usage or suggestions are missing, or null if they could be read.</summary>
+    Task<string?> GetIndexingNoticeAsync(IDbProvider provider, CancellationToken ct) => Task.FromResult<string?>(null);
 
     // Usage signals
     /// <summary>

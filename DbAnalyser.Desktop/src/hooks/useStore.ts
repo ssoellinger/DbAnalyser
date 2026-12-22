@@ -173,6 +173,7 @@ export const useStore = create<AppState>((set, get) => ({
       qualityIssues: incoming.qualityIssues ?? existing.qualityIssues,
       usageAnalysis: incoming.usageAnalysis ?? existing.usageAnalysis,
       indexRecommendations: incoming.indexRecommendations ?? existing.indexRecommendations,
+      indexingNotice: incoming.indexRecommendations ? incoming.indexingNotice : existing.indexingNotice,
       indexInventory: incoming.indexInventory ?? existing.indexInventory,
       isServerMode: incoming.isServerMode || existing.isServerMode,
       databases: incoming.databases?.length ? incoming.databases : existing.databases,
