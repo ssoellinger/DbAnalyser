@@ -253,9 +253,9 @@ export function QueryPage() {
     if (!view) return;
     const cursorPos = view.state.selection.main.head;
     const fullText = view.state.doc.toString();
-    const statement = getStatementAtCursor(fullText, cursorPos);
+    const statement = getStatementAtCursor(fullText, cursorPos, providerType);
     if (statement) executeQuery(statement);
-  }, [executeQuery]);
+  }, [executeQuery, providerType]);
 
   const cancelQuery = useCallback(() => { abortRef.current?.abort(); setIsExecuting(false); }, []);
 

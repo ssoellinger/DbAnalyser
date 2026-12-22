@@ -88,10 +88,15 @@ export function saveQueryTabs(key: string, tabs: QueryTab[], activeTabId: string
 
 // ── SQL statement splitting ──
 
-/** Find the SQL statement at the cursor position, delimited by GO or semicolons. */
-export function getStatementAtCursor(text: string, cursorPos: number): string {
+const PLSQL_BLOCK = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN\b|DECLARE\b|<<|CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b)/i;
+
+/**
+ * Find the SQL statement at the cursor position, delimited by GO or semicolons.
+ * Oracle uses "/" on its own line instead of GO, and semicolons inside PL/SQL blocks don't end them.
+ */
+export function getStatementAtCursor(text: string, cursorPos: number, provider?: string): string {
   const parts: { start: number; end: number; text: string }[] = [];
-  const goRegex = /^GO\s*$/gim;
+  const goRegex = provider === 'oracle' ? /^[ \t]*\/[ \t]*$/gm : /^GO\s*$/gim;
   let lastEnd = 0;
 
   let match;
@@ -104,6 +109,13 @@ export function getStatementAtCursor(text: string, cursorPos: number): string {
   }
   if (lastEnd < text.length) {
     parts.push({ start: lastEnd, end: text.length, text: text.slice(lastEnd) });
+  }
+
+  if (provider === 'oracle') {
+    const part = parts.find((p) => cursorPos >= p.start && cursorPos <= p.end && p.text.trim());
+    if (part && PLSQL_BLOCK.test(part.text)) return part.text.trim();
+    // Statements without a "/" between them are still separated by semicolons
+    if (part && parts.length > 1) return getStatementAtCursor(part.text, cursorPos - part.start, provider);
   }
 
   if (parts.length <= 1) {

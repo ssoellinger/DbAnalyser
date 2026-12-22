@@ -199,3 +199,22 @@ describe('generateExec', () => {
     expect(generateExec('"HR"."K"', 'oracle', 'PACKAGE K AS')).toContain('BEGIN "HR"."K".; END;');
   });
 });
+
+describe('getStatementAtCursor for Oracle', () => {
+  const text = 'SELECT 1 FROM dual;\nSELECT 2 FROM dual;\n/\nBEGIN\n  a;\n  b;\nEND;\n/\nSELECT 3 FROM dual;';
+  const at = (marker: string) => getStatementAtCursor(text, text.indexOf(marker), 'oracle');
+
+  it('keeps a PL/SQL block together', () => {
+    expect(at('b;')).toBe('BEGIN\n  a;\n  b;\nEND;');
+    expect(getStatementAtCursor('-- run\nBEGIN\n a;\n b;\nEND;', 12, 'oracle')).toContain('b;\nEND;');
+  });
+
+  it('splits other statements at semicolons', () => {
+    expect(at('2 FROM')).toBe('SELECT 2 FROM dual;');
+    expect(at('3 FROM')).toBe('SELECT 3 FROM dual;');
+  });
+
+  it('does not treat a division as a separator', () => {
+    expect(getStatementAtCursor('SELECT 4 / 2 FROM dual', 3, 'oracle')).toBe('SELECT 4 / 2 FROM dual');
+  });
+});

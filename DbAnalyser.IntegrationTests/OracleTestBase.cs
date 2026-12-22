@@ -56,7 +56,9 @@ public abstract class OracleTestBase : IAsyncLifetime
 
     protected async Task ExecuteAsync(string sql)
     {
-        await using var conn = new OracleConnection(ConnectionString);
+        // A pool of its own, so that settings of the tested connections don't carry over
+        await using var conn = new OracleConnection(
+            new OracleConnectionStringBuilder(ConnectionString) { ConnectionTimeout = 20 }.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = new OracleCommand(sql.ReplaceLineEndings("\n"), conn);
         await cmd.ExecuteNonQueryAsync();

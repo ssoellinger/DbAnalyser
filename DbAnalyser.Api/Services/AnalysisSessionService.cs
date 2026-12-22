@@ -452,13 +452,13 @@ public class AnalysisSessionService : IAsyncDisposable
 
         // Return cached list if we have it
         if (session.LastResult?.Databases is { Count: > 0 } cached)
-            return (session.IsServerMode, cached, session.Provider.DatabaseName);
+            return (session.IsServerMode, cached, session.Provider.DefaultQueryDatabase);
 
         // Query the server directly for the database list
         try
         {
             var databases = await session.Bundle.ServerQueries.EnumerateDatabasesAsync(session.Provider, ct);
-            return (session.IsServerMode, databases, session.Provider.DatabaseName);
+            return (session.IsServerMode, databases, session.Provider.DefaultQueryDatabase);
         }
         catch
         {

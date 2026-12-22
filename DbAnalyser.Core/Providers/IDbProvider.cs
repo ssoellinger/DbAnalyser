@@ -8,6 +8,9 @@ public interface IDbProvider : IAsyncDisposable
 {
     string ConnectionString { get; }
     string DatabaseName { get; }
+
+    /// <summary>The database or schema that queries use when none is chosen.</summary>
+    string DefaultQueryDatabase => DatabaseName;
     string ServerName { get; }
     Task ConnectAsync(string connectionString, CancellationToken ct = default);
     Task ChangeDatabaseAsync(string databaseName, CancellationToken ct = default);
