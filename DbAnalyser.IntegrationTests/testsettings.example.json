@@ -1,3 +1,4 @@
 {
-  "ConnectionString": "Server=your-server.database.windows.net;User Id=yourUser;Password=yourPassword;Encrypt=true;TrustServerCertificate=true"
+  "ConnectionString": "Server=your-server.database.windows.net;User Id=yourUser;Password=yourPassword;Encrypt=true;TrustServerCertificate=true",
+  "OracleConnectionString": "Data Source=localhost:1521/XEPDB1;User Id=testapp;Password=changeme"
 }

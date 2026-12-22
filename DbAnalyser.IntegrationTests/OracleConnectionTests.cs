@@ -1,14 +1,13 @@
 using Oracle.ManagedDataAccess.Client;
 
-namespace DbAnalyser.Tests;
+namespace DbAnalyser.IntegrationTests;
 
-public class OracleConnectionTest
+public class OracleConnectionTests
 {
-    [Fact]
+    [OracleFact]
     public async Task CanConnect()
     {
-        var connStr = "Data Source=localhost:1521/XEPDB1;User Id=testapp;Password=changeme";
-        await using var conn = new OracleConnection(connStr);
+        await using var conn = new OracleConnection(new TestFixture().OracleConnectionString);
         await conn.OpenAsync();
         Assert.NotNull(conn.ServerVersion);
 

@@ -3,12 +3,17 @@ using Microsoft.Extensions.Configuration;
 namespace DbAnalyser.IntegrationTests;
 
 /// <summary>
-/// Shared fixture that loads the connection string from testsettings.json
-/// or the DBANALYSER_CONNECTION_STRING environment variable.
+/// Shared fixture that loads the connection strings from testsettings.json
+/// or the DBANALYSER_CONNECTION_STRING / DBANALYSER_ORACLE_CONNECTION_STRING environment variables.
 /// </summary>
 public class TestFixture
 {
+    // Matches the oracle service in docker-compose.yml
+    private const string DefaultOracleConnectionString =
+        "Data Source=localhost:1521/XEPDB1;User Id=testapp;Password=changeme";
+
     public string? ConnectionString { get; }
+    public string OracleConnectionString { get; }
 
     public TestFixture()
     {
@@ -20,6 +25,10 @@ public class TestFixture
 
         ConnectionString = config["DBANALYSER_CONNECTION_STRING"]
             ?? config["ConnectionString"];
+
+        OracleConnectionString = config["DBANALYSER_ORACLE_CONNECTION_STRING"]
+            ?? config["OracleConnectionString"]
+            ?? DefaultOracleConnectionString;
     }
 
     public bool IsAvailable => !string.IsNullOrWhiteSpace(ConnectionString);
