@@ -39,7 +39,9 @@ function computeStats(resultSet: QueryResultSet): ColumnStat[] {
     const nonNull = values.filter((v) => v !== null);
     const nullCount = values.length - nonNull.length;
     const distinctSet = new Set(nonNull.map(String));
-    const type = detectType(values);
+    // 0x00FF would count as a number
+    const isBinary = resultSet.binaryColumns?.includes(colIdx) && nonNull.length > 0;
+    const type = isBinary ? 'text' : detectType(values);
 
     let min: string | null = null;
     let max: string | null = null;

@@ -182,6 +182,7 @@ public class OracleProvider : IDbProvider
     {
         var results = new List<DataTable>();
         var statements = OracleStatement.Split(script);
+        var programs = new List<CreatedProgram>();
         for (var i = 0; i < statements.Count; i++)
         {
             try
@@ -198,9 +199,10 @@ public class OracleProvider : IDbProvider
                     $"Statement {i + 1} of {statements.Count} failed, the ones after it were not run. {ex.Message}", ex);
             }
 
-            if (OracleStatement.CreatedProgram(statements[i]) is { } program)
-                await AddCompileErrorsAsync(conn, program, messages, ct);
+            if (OracleStatement.FindCreatedProgram(statements[i]) is { } program && !programs.Contains(program))
+                programs.Add(program);
         }
+        await AddCompileErrorsAsync(conn, programs, messages, ct);
 
         if (statements.Count <= 1) return results;
 
@@ -209,9 +211,56 @@ public class OracleProvider : IDbProvider
         return tables.Count > 0 ? tables : results.Take(1).ToList();
     }
 
-    /// <summary>Oracle creates a program even if it does not compile, and reports that only in this view.</summary>
-    private static async Task AddCompileErrorsAsync(
-        OracleConnection conn, (string Type, string? Owner, string Name) program, List<string> messages, CancellationToken ct)
+    /// <summary>
+    /// Reports the created programs that do not compile. Oracle creates them anyway and says so only in ALL_ERRORS.
+    /// A script may create a program before the one it needs, so these are compiled again as long as that helps.
+    /// </summary>
+    private static async Task AddCompileErrorsAsync(OracleConnection conn, List<CreatedProgram> programs, List<string> messages, CancellationToken ct)
+    {
+        var failed = await FindFailedAsync(programs);
+        while (programs.Count > 1 && failed.Count > 0)
+        {
+            foreach (var (program, _) in failed)
+                await TryCompileAsync(conn, program, ct);
+
+            var remaining = await FindFailedAsync(failed.Select(f => f.Program));
+            var helped = remaining.Count < failed.Count;
+            failed = remaining;
+            if (!helped) break;
+        }
+
+        messages.AddRange(failed.Select(f => $"{f.Program.Type} {f.Program.Name} was created, but has errors:\n{string.Join("\n", f.Errors)}"));
+
+        async Task<List<(CreatedProgram Program, List<string> Errors)>> FindFailedAsync(IEnumerable<CreatedProgram> candidates)
+        {
+            var result = new List<(CreatedProgram, List<string>)>();
+            foreach (var program in candidates)
+            {
+                var errors = await ReadCompileErrorsAsync(conn, program, ct);
+                if (errors.Count > 0) result.Add((program, errors));
+            }
+            return result;
+        }
+    }
+
+    private static async Task TryCompileAsync(OracleConnection conn, CreatedProgram program, CancellationToken ct)
+    {
+        var owner = program.Owner is null ? "" : $"\"{program.Owner}\".";
+        var isBody = program.Type.EndsWith(" BODY");
+        var type = isBody ? program.Type[..^" BODY".Length] : program.Type;
+        var part = isBody ? " BODY" : type is "PACKAGE" or "TYPE" ? " SPECIFICATION" : "";
+        await using var cmd = new OracleCommand($"ALTER {type} {owner}\"{program.Name}\" COMPILE{part}", conn);
+        try
+        {
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (OracleException) when (!ct.IsCancellationRequested)
+        {
+            // Not allowed, for example. The errors of the program are still reported.
+        }
+    }
+
+    private static async Task<List<string>> ReadCompileErrorsAsync(OracleConnection conn, CreatedProgram program, CancellationToken ct)
     {
         await using var cmd = new OracleCommand("""
             SELECT LINE, POSITION, TEXT FROM ALL_ERRORS
@@ -226,8 +275,7 @@ public class OracleProvider : IDbProvider
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             errors.Add($"line {reader.GetValue(0)}, column {reader.GetValue(1)}: {reader.GetString(2).Trim()}");
-        if (errors.Count > 0)
-            messages.Add($"{program.Type} {program.Name} was created, but has errors:\n{string.Join("\n", errors)}");
+        return errors;
     }
 
     private static readonly string[] SessionStatistics =

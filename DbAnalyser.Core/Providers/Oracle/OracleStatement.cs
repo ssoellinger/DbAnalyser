@@ -2,6 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace DbAnalyser.Providers.Oracle;
 
+/// <summary>A program such as PROCEDURE or PACKAGE BODY. Without owner it belongs to the current schema.</summary>
+public record CreatedProgram(string Type, string? Owner, string Name);
+
 /// <summary>
 /// Oracle accepts exactly one statement at a time and without the terminators that SQL*Plus uses.
 /// </summary>
@@ -45,13 +48,13 @@ public static partial class OracleStatement
     }
 
     /// <summary>Type, owner and name of the program that the statement creates, or null.</summary>
-    public static (string Type, string? Owner, string Name)? CreatedProgram(string statement)
+    public static CreatedProgram? FindCreatedProgram(string statement)
     {
         var match = CreatedProgramRegex().Match(CommentRegex().Replace(statement, " "));
         if (!match.Success) return null;
 
         static string Name(string text) => text.StartsWith('"') ? text.Trim('"') : text.ToUpperInvariant();
-        return (WhitespaceRegex().Replace(match.Groups["type"].Value.ToUpperInvariant(), " "),
+        return new CreatedProgram(WhitespaceRegex().Replace(match.Groups["type"].Value.ToUpperInvariant(), " "),
             match.Groups["owner"].Success ? Name(match.Groups["owner"].Value) : null,
             Name(match.Groups["name"].Value));
     }

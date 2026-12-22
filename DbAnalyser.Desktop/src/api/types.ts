@@ -382,6 +382,8 @@ export interface QueryResultSet {
   rows: (string | number | boolean | null)[][];
   totalRowsReturned: number;
   truncated: boolean;
+  /** Positions of the columns with binary values, which are written as 0x00FF. */
+  binaryColumns?: number[] | null;
 }
 
 export interface QueryResponse {

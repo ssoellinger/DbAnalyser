@@ -242,6 +242,28 @@ describe('resultSetToInsert', () => {
     expect(insert('2026-12-22', 'oracle')).toBe(`'2026-12-22'`);
   });
 
+  it('writes binary values the way each database reads them', () => {
+    const insert = (value: string, provider: string, binaryColumns?: number[]) =>
+      resultSetToInsert({ columns: ['b'], rows: [[value]], binaryColumns } as unknown as QueryResultSet, provider);
+    expect(insert('0x00FF', 'sqlserver', [0])).toContain('VALUES (0x00FF);');
+    expect(insert('0x00FF', 'postgresql', [0])).toContain(`VALUES ('\\x00FF'::bytea);`);
+    expect(insert('0x00FF', 'oracle', [0])).toContain(`VALUES (HEXTORAW('00FF'));`);
+    expect(insert('0x', 'oracle', [0])).toContain('VALUES (EMPTY_BLOB());');
+    // Text that only looks like a binary value stays text
+    expect(insert('0x00FF', 'sqlserver')).toContain(`VALUES ('0x00FF');`);
+  });
+
+  it('says when a binary value is too large to be written', () => {
+    const insert = (value: string, provider: string) =>
+      resultSetToInsert({ columns: ['b'], rows: [[value]], binaryColumns: [0] } as unknown as QueryResultSet, provider);
+    const script = insert('(binary, 9000 bytes)', 'sqlserver');
+    expect(script).toMatch(/^-- 1 binary value is too large and was replaced by NULL\n/);
+    expect(script).toContain('VALUES (NULL /* binary, 9000 bytes */);');
+    // Oracle accepts at most 4000 characters in one text
+    expect(insert('0x' + 'AB'.repeat(2000), 'oracle')).toContain('HEXTORAW');
+    expect(insert('0x' + 'AB'.repeat(2001), 'oracle')).toContain('NULL /* binary, 2001 bytes */');
+  });
+
   it('accepts values that are no strings', () => {
     const arrays = { columns: ['a'], rows: [[['x', 'y']]] } as unknown as QueryResultSet;
     expect(resultSetToInsert(arrays, 'postgresql')).toContain(`VALUES ('x,y')`);

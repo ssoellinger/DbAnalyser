@@ -80,7 +80,7 @@ function timestamp(): string {
 
 export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
   const providerType = useStore((s) => s.providerType);
-  const { columns: colNames, rows } = resultSet;
+  const { columns: colNames, rows, binaryColumns } = resultSet;
   const [copiedCell, setCopiedCell] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [filterTerm, setFilterTerm] = useState('');
@@ -103,12 +103,14 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
         size: 50,
         enableSorting: false,
       },
-      ...colNames.map((col) => ({
+      ...colNames.map((col, colIdx) => ({
         accessorKey: col,
         header: col,
         cell: ({ getValue, row }: { getValue: () => unknown; row: { index: number } }) => {
           const val = getValue();
           const text = cellToString(val);
+          // A long binary value is only shown in part, but copied as a whole
+          const shown = binaryColumns?.includes(colIdx) && text.length > 66 ? `${text.slice(0, 66)}… (${text.length / 2 - 1} bytes)` : text;
           const cellId = `${row.index}-${col}`;
           const isCopied = copiedCell === cellId;
           return (
@@ -119,13 +121,13 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
             >
               {val === null || val === undefined
                 ? <span className="italic text-text-muted">NULL</span>
-                : highlightText(String(val), filterTerm)}
+                : highlightText(shown, filterTerm)}
             </span>
           );
         },
       })),
     ],
-    [colNames, copiedCell, handleCellClick, filterTerm],
+    [colNames, binaryColumns, copiedCell, handleCellClick, filterTerm],
   );
 
   const data = useMemo<RowData[]>(

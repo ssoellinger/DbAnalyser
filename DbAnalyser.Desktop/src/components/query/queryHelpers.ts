@@ -210,12 +210,31 @@ function dateToSql(text: string, provider: string): string | null {
   return digits.length > 3 && !zone ? `CAST(${literal} AS datetime2)` : literal;
 }
 
+/** A binary value such as 0x00FF as each database reads it. Values that are too large become NULL with a comment. */
+function binaryToSql(text: string, provider: string): string {
+  const leftOut = (bytes: string | number) => `NULL /* binary, ${bytes} bytes */`;
+  if (!text.startsWith('0x')) return leftOut(text.match(/\d+/)?.[0] ?? 'unknown');
+
+  const hex = text.slice(2);
+  if (provider === 'postgresql') return `'\\x${hex}'::bytea`;
+  if (provider !== 'oracle') return text;
+  if (!hex) return 'EMPTY_BLOB()';
+  // Oracle accepts at most 4000 characters in one text
+  return hex.length > 4000 ? leftOut(hex.length / 2) : `HEXTORAW('${hex}')`;
+}
+
 export function resultSetToInsert(resultSet: QueryResultSet, provider: string, tableName = 'TableName'): string {
   const table = quoteName(tableName, provider);
   if (resultSet.rows.length === 0) return `-- No rows to insert into ${table}`;
 
-  const toSql = (value: string | number | boolean | null): string => {
+  let leftOut = 0;
+  const toSql = (value: string | number | boolean | null, column: number): string => {
     if (value === null) return 'NULL';
+    if (resultSet.binaryColumns?.includes(column)) {
+      const binary = binaryToSql(String(value), provider);
+      if (binary.startsWith('NULL')) leftOut++;
+      return binary;
+    }
     if (typeof value === 'number') return String(value);
     if (typeof value === 'boolean') return provider === 'postgresql' ? (value ? 'TRUE' : 'FALSE') : value ? '1' : '0';
     const text = String(value); // arrays, for example, are no strings
@@ -223,9 +242,11 @@ export function resultSetToInsert(resultSet: QueryResultSet, provider: string, t
   };
 
   const columns = resultSet.columns.map((name) => quoteName(name, provider)).join(', ');
-  return resultSet.rows
+  const inserts = resultSet.rows
     .map((row) => `INSERT INTO ${table} (${columns}) VALUES (${row.map(toSql).join(', ')});`)
     .join('\n');
+  if (leftOut === 0) return inserts;
+  return `-- ${leftOut} binary value${leftOut === 1 ? ' is too large and was' : 's are too large and were'} replaced by NULL\n${inserts}`;
 }
 
 function tableRef(table: TableInfo, provider?: string): string {

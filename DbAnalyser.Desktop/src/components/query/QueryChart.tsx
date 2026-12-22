@@ -26,15 +26,16 @@ function isNumeric(values: (string | number | boolean | null)[]): boolean {
 }
 
 export function QueryChart({ resultSet }: QueryChartProps) {
-  const { columns, rows } = resultSet;
+  const { columns, rows, binaryColumns } = resultSet;
 
   // Detect column types
   const columnTypes = useMemo(() => {
     return columns.map((_, colIdx) => {
+      if (binaryColumns?.includes(colIdx)) return 'text'; // 0x00FF would count as a number
       const values = rows.map((row) => row[colIdx]);
       return isNumeric(values) ? 'numeric' : 'text';
     });
-  }, [columns, rows]);
+  }, [columns, rows, binaryColumns]);
 
   const numericColumns = useMemo(() => columns.filter((_, i) => columnTypes[i] === 'numeric'), [columns, columnTypes]);
   const textColumns = useMemo(() => columns.filter((_, i) => columnTypes[i] === 'text'), [columns, columnTypes]);

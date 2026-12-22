@@ -177,27 +177,18 @@ public static class AnalysisEndpoints
 
                     var rows = new List<List<object?>>();
                     foreach (System.Data.DataRow row in table.Rows)
-                    {
-                        var rowData = new List<object?>();
-                        foreach (var val in row.ItemArray)
-                        {
-                            rowData.Add(val switch
-                            {
-                                null or DBNull => null,
-                                byte[] => "(binary)",
-                                DateTime dt => dt.ToString("O"),
-                                DateTimeOffset dto => dto.ToString("O"),
-                                _ => val
-                            });
-                        }
-                        rows.Add(rowData);
-                    }
+                        rows.Add(row.ItemArray.Select(ResultValue.ToJson).ToList());
+
+                    // Without this, a binary value could not be told from a text such as "0x00"
+                    var binaryColumns = Enumerable.Range(0, table.Columns.Count)
+                        .Where(i => table.Columns[i].DataType == typeof(byte[])).ToList();
 
                     resultSets.Add(new QueryResultSetDto(
                         columns,
                         rows,
                         table.Rows.Count,
-                        table.Rows.Count >= maxRows));
+                        table.Rows.Count >= maxRows,
+                        binaryColumns.Count > 0 ? binaryColumns : null));
                 }
 
                 logger.LogInformation("Query executed for session {SessionId}: {ResultSets} result set(s), {ElapsedMs}ms",
@@ -221,5 +212,5 @@ public record DisconnectRequest(string SessionId);
 public record RunAnalyzerRequest(string? SignalRConnectionId = null, bool Force = false, string? Database = null);
 public record ExecuteQueryRequest(string Sql, int? MaxRows = 1000, int? TimeoutSeconds = 30, string? Database = null, bool ShowPlan = false, bool ShowStats = false);
 public record TransactionRequest(string? Database = null);
-public record QueryResultSetDto(List<string> Columns, List<List<object?>> Rows, int TotalRowsReturned, bool Truncated);
+public record QueryResultSetDto(List<string> Columns, List<List<object?>> Rows, int TotalRowsReturned, bool Truncated, List<int>? BinaryColumns = null);
 public record QueryResponseDto(List<QueryResultSetDto> ResultSets, long ElapsedMs, string? Error, List<string>? Messages = null, string? ExecutionPlan = null);

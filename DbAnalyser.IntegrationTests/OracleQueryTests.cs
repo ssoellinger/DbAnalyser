@@ -80,6 +80,30 @@ public class OracleQueryTests : OracleTestBase
     }
 
     [OracleFact]
+    public async Task Scripts_MayCreateAProgramBeforeTheOneItNeeds()
+    {
+        await using var provider = await Bundle.Factory.CreateAsync(ConnectionString, CancellationToken.None);
+
+        var result = await provider.ExecuteQueryFullAsync($"""
+            CREATE OR REPLACE PACKAGE {Prefix}_A AS PROCEDURE X; END;
+            /
+            CREATE OR REPLACE PACKAGE BODY {Prefix}_A AS PROCEDURE X IS BEGIN {Prefix}_B; END; END;
+            /
+            CREATE OR REPLACE PROCEDURE {Prefix}_B AS BEGIN {Prefix}_C; END;
+            /
+            CREATE OR REPLACE PROCEDURE {Prefix}_C AS BEGIN NULL; END;
+            /
+            CREATE OR REPLACE PROCEDURE {Prefix}_D AS BEGIN MISSING_THING; END;
+            /
+            """, ConnectionString);
+
+        var message = Assert.Single(result.Messages, m => m.Contains("has errors"));
+        Assert.StartsWith($"PROCEDURE {Prefix}_D ", message);
+        Assert.Equal("1", Value(await provider.ExecuteQueryFullAsync(
+            $"SELECT COUNT(*) FROM USER_OBJECTS WHERE OBJECT_NAME LIKE '{Prefix}%' AND OBJECT_TYPE <> 'TABLE' AND STATUS = 'INVALID'", ConnectionString))!.ToString());
+    }
+
+    [OracleFact]
     public async Task ShowStats_ReportsWhatTheStatementRead()
     {
         await ExecuteAsync($"INSERT INTO {Prefix}_T SELECT LEVEL FROM dual CONNECT BY LEVEL <= 5000");
