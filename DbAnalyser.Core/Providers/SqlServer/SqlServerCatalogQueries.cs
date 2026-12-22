@@ -20,8 +20,8 @@ public class SqlServerCatalogQueries : ICatalogQueries
                 c.COLUMN_DEFAULT,
                 c.ORDINAL_POSITION,
                 CASE WHEN pk.COLUMN_NAME IS NOT NULL THEN 1 ELSE 0 END AS IS_PRIMARY_KEY,
-                COLUMNPROPERTY(OBJECT_ID(c.TABLE_SCHEMA + '.' + c.TABLE_NAME), c.COLUMN_NAME, 'IsIdentity') AS IS_IDENTITY,
-                COLUMNPROPERTY(OBJECT_ID(c.TABLE_SCHEMA + '.' + c.TABLE_NAME), c.COLUMN_NAME, 'IsComputed') AS IS_COMPUTED
+                COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)), c.COLUMN_NAME, 'IsIdentity') AS IS_IDENTITY,
+                COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)), c.COLUMN_NAME, 'IsComputed') AS IS_COMPUTED
             FROM INFORMATION_SCHEMA.COLUMNS c
             JOIN INFORMATION_SCHEMA.TABLES t
                 ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME
@@ -70,6 +70,7 @@ public class SqlServerCatalogQueries : ICatalogQueries
                        FROM sys.index_columns ic2
                        JOIN sys.columns c2 ON ic2.object_id = c2.object_id AND ic2.column_id = c2.column_id
                        WHERE ic2.object_id = i.object_id AND ic2.index_id = i.index_id
+                         AND (ic2.is_included_column = 0 OR i.type IN (5, 6)) -- columnstore indexes have no key
                        ORDER BY ic2.key_ordinal
                        FOR XML PATH('')), 1, 2, '') AS Columns
             FROM sys.indexes i
@@ -132,7 +133,7 @@ public class SqlServerCatalogQueries : ICatalogQueries
                 ISNULL(m.definition, '') AS Definition
             FROM INFORMATION_SCHEMA.VIEWS v
             LEFT JOIN sys.sql_modules m
-                ON m.object_id = OBJECT_ID(v.TABLE_SCHEMA + '.' + v.TABLE_NAME)
+                ON m.object_id = OBJECT_ID(QUOTENAME(v.TABLE_SCHEMA) + '.' + QUOTENAME(v.TABLE_NAME))
             ORDER BY v.TABLE_SCHEMA, v.TABLE_NAME
             """, ct);
 
@@ -415,7 +416,7 @@ public class SqlServerCatalogQueries : ICatalogQueries
             FROM sys.sql_expression_dependencies d
             JOIN sys.objects o1 ON d.referencing_id = o1.object_id
             LEFT JOIN sys.objects o2
-                ON o2.object_id = OBJECT_ID(ISNULL(d.referenced_schema_name, 'dbo') + '.' + d.referenced_entity_name)
+                ON o2.object_id = OBJECT_ID(QUOTENAME(ISNULL(d.referenced_schema_name, 'dbo')) + '.' + QUOTENAME(d.referenced_entity_name))
             WHERE o1.type IN ('V', 'P', 'FN', 'IF', 'TF', 'TR')
               AND d.referenced_entity_name IS NOT NULL
               AND OBJECT_NAME(d.referencing_id) IS NOT NULL
