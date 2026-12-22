@@ -108,10 +108,10 @@ public class SqlServerPerformanceQueries : IPerformanceQueries
                     IsUnique: Convert.ToBoolean(row["IsUnique"]),
                     IsClustered: Convert.ToBoolean(row["IsClustered"]),
                     Columns: row["Columns"]?.ToString() ?? "",
-                    UserSeeks: 0,
-                    UserScans: 0,
-                    UserLookups: 0,
-                    UserUpdates: 0,
+                    UserSeeks: null,
+                    UserScans: null,
+                    UserLookups: null,
+                    UserUpdates: null,
                     SizeKB: 0));
             }
         }

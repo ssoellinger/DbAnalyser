@@ -43,10 +43,11 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
                 IsUnique: Convert.ToBoolean(row["is_unique"]),
                 IsClustered: Convert.ToBoolean(row["is_clustered"]),
                 Columns: row["columns"]?.ToString() ?? "",
-                UserSeeks: 0,
+                // PostgreSQL only counts how often an index was used in total
+                UserSeeks: null,
                 UserScans: Convert.ToInt64(row["idx_scan"]),
-                UserLookups: 0,
-                UserUpdates: 0,
+                UserLookups: null,
+                UserUpdates: null,
                 SizeKB: Convert.ToInt64(row["size_kb"])
             )).ToList();
         }
