@@ -28,7 +28,8 @@ public class OracleCatalogQueries : ICatalogQueries
                     THEN 'VIEW' ELSE ao.OBJECT_TYPE END AS ObjectType, -- a materialized view is also listed as a table
                 t.COLUMN_NAME AS ColumnName,
                 t.DATA_TYPE AS DataType,
-                t.DATA_LENGTH AS MaxLength,
+                -- national types are declared in characters, DATA_LENGTH counts bytes
+                CASE WHEN t.DATA_TYPE IN ('NVARCHAR2', 'NCHAR') THEN t.CHAR_LENGTH ELSE t.DATA_LENGTH END AS MaxLength,
                 t.DATA_PRECISION AS Precision,
                 t.DATA_SCALE AS Scale,
                 CASE WHEN t.NULLABLE = 'Y' THEN 1 ELSE 0 END AS IsNullable,

@@ -1,8 +1,9 @@
+import type { QueryResultSet } from '../api/types';
 import { describe, it, expect } from 'vitest';
 import {
   getStatementAtCursor,
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase, quoteName,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase, quoteName, resultSetToInsert,
 } from '../components/query/queryHelpers';
 import type { TableInfo } from '../api/types';
 
@@ -205,6 +206,26 @@ describe('quoteName', () => {
     expect(quoteName('Id', 'sqlserver')).toBe('[Id]');
     expect(quoteName('Id', 'oracle')).toBe('"Id"');
     expect(quoteName('Id', 'postgresql')).toBe('"Id"');
+  });
+
+  it('allows quotes in the name', () => {
+    expect(quoteName('a]b', 'sqlserver')).toBe('[a]]b]');
+    expect(quoteName('a"b', 'oracle')).toBe('"a""b"');
+  });
+});
+
+describe('resultSetToInsert', () => {
+  const resultSet = { columns: ['Id', 'Ok', 'N'], rows: [[1, true, "it's"]] } as unknown as QueryResultSet;
+
+  it('uses the names and boolean values of the database', () => {
+    expect(resultSetToInsert(resultSet, 'sqlserver')).toBe(`INSERT INTO [TableName] ([Id], [Ok], [N]) VALUES (1, 1, 'it''s');`);
+    expect(resultSetToInsert(resultSet, 'oracle')).toBe(`INSERT INTO "TableName" ("Id", "Ok", "N") VALUES (1, 1, 'it''s');`);
+    expect(resultSetToInsert(resultSet, 'postgresql')).toBe(`INSERT INTO "TableName" ("Id", "Ok", "N") VALUES (1, TRUE, 'it''s');`);
+  });
+
+  it('accepts values that are no strings', () => {
+    const arrays = { columns: ['a'], rows: [[['x', 'y']]] } as unknown as QueryResultSet;
+    expect(resultSetToInsert(arrays, 'postgresql')).toContain(`VALUES ('x,y')`);
   });
 });
 

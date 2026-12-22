@@ -30,6 +30,7 @@ export function Header() {
         serverName,
         databaseName,
         isServerMode,
+        providerType: useStore.getState().providerType,
         analyzerStatus,
       },
       result,

@@ -12,12 +12,16 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
                 c.table_name,
                 t.table_type,
                 c.column_name,
-                c.data_type,
+                -- arrays and user-defined types are only named in the system catalog
+                CASE WHEN c.data_type IN ('ARRAY', 'USER-DEFINED') THEN (
+                    SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
+                    WHERE a.attrelid = format('%I.%I', c.table_schema, c.table_name)::regclass AND a.attname = c.column_name
+                ) ELSE c.data_type::text END AS data_type,
                 c.character_maximum_length,
                 c.numeric_precision,
                 c.numeric_scale,
                 c.is_nullable,
-                c.column_default,
+                CASE WHEN c.is_generated = 'ALWAYS' THEN c.generation_expression ELSE c.column_default END AS column_default,
                 c.ordinal_position,
                 CASE WHEN pk.column_name IS NOT NULL THEN 1 ELSE 0 END AS is_primary_key,
                 CASE WHEN c.column_default LIKE 'nextval(%' THEN 1
@@ -290,7 +294,15 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
                 END AS base_type,
                 false AS is_table_type,
                 true AS is_nullable,
-                NULL AS max_length
+                NULL AS max_length,
+                CASE t.typtype
+                    WHEN 'e' THEN format('CREATE TYPE %I.%I AS ENUM (%s);', n.nspname, t.typname, (
+                        SELECT string_agg(quote_literal(e.enumlabel), ', ' ORDER BY e.enumsortorder)
+                        FROM pg_enum e WHERE e.enumtypid = t.oid))
+                    WHEN 'c' THEN format('CREATE TYPE %I.%I AS (%s);', n.nspname, t.typname, (
+                        SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', ' ORDER BY a.attnum)
+                        FROM pg_attribute a WHERE a.attrelid = t.typrelid AND a.attnum > 0 AND NOT a.attisdropped))
+                END AS definition
             FROM pg_type t
             JOIN pg_namespace n ON t.typnamespace = n.oid
             WHERE t.typtype IN ('c', 'e')
@@ -308,7 +320,8 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
             BaseType: r["base_type"].ToString()!,
             IsTableType: Convert.ToBoolean(r["is_table_type"]),
             IsNullable: Convert.ToBoolean(r["is_nullable"]),
-            MaxLength: r["max_length"] is DBNull ? null : Convert.ToInt32(r["max_length"])
+            MaxLength: r["max_length"] is DBNull ? null : Convert.ToInt32(r["max_length"]),
+            Definition: r["definition"] as string
         )).ToList();
     }
 

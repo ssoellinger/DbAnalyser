@@ -2,6 +2,8 @@ import { useMemo, useCallback, useState, type ReactNode } from 'react';
 import type { ColumnDef } from '../shared/tableFeatures';
 import { DataTable } from '../shared/DataTable';
 import type { QueryResultSet } from '../../api/types';
+import { useStore } from '../../hooks/useStore';
+import { resultSetToInsert } from './queryHelpers';
 
 interface QueryResultsGridProps {
   resultSet: QueryResultSet;
@@ -53,24 +55,6 @@ function resultSetToJson(resultSet: QueryResultSet): string {
   return JSON.stringify(objects, null, 2);
 }
 
-function resultSetToInsert(resultSet: QueryResultSet, tableName = 'TableName'): string {
-  if (resultSet.rows.length === 0) return `-- No rows to insert into [${tableName}]`;
-
-  const escapeSqlValue = (val: string | number | boolean | null): string => {
-    if (val === null) return 'NULL';
-    if (typeof val === 'number') return String(val);
-    if (typeof val === 'boolean') return val ? '1' : '0';
-    return `'${String(val).replace(/'/g, "''")}'`;
-  };
-
-  const cols = resultSet.columns.map((c) => `[${c}]`).join(', ');
-  const lines = resultSet.rows.map((row) => {
-    const values = row.map(escapeSqlValue).join(', ');
-    return `INSERT INTO [${tableName}] (${cols}) VALUES (${values});`;
-  });
-  return lines.join('\n');
-}
-
 function resultSetToMarkdown(resultSet: QueryResultSet): string {
   const header = '| ' + resultSet.columns.join(' | ') + ' |';
   const separator = '| ' + resultSet.columns.map(() => '---').join(' | ') + ' |';
@@ -95,6 +79,7 @@ function timestamp(): string {
 }
 
 export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
+  const providerType = useStore((s) => s.providerType);
   const { columns: colNames, rows } = resultSet;
   const [copiedCell, setCopiedCell] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -179,7 +164,7 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
   }, [resultSet]);
 
   const exportInsert = useCallback(() => {
-    downloadFile(resultSetToInsert(resultSet), `query-results-${timestamp()}.sql`, 'text/sql');
+    downloadFile(resultSetToInsert(resultSet, providerType), `query-results-${timestamp()}.sql`, 'text/sql');
     setShowExportMenu(false);
   }, [resultSet]);
 
@@ -191,7 +176,7 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
   }, [resultSet, showFeedback]);
 
   const copyAsInsert = useCallback(() => {
-    navigator.clipboard.writeText(resultSetToInsert(resultSet))
+    navigator.clipboard.writeText(resultSetToInsert(resultSet, providerType))
       .then(() => showFeedback('Copied as INSERT'))
       .catch(() => showFeedback('Copy failed'));
     setShowExportMenu(false);

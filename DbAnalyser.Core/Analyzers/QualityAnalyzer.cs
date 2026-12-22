@@ -26,7 +26,7 @@ public partial class QualityAnalyzer : IAnalyzer
         }
 
         CheckOrphanedTables(result.Schema.Tables, issues);
-        CheckMissingForeignKeys(result.Relationships, issues);
+        CheckMissingForeignKeys(result.Relationships, context.ProviderType, issues);
 
         result.QualityIssues = issues;
         return Task.CompletedTask;
@@ -139,7 +139,7 @@ public partial class QualityAnalyzer : IAnalyzer
         }
     }
 
-    private void CheckMissingForeignKeys(RelationshipMap? relationships, List<QualityIssue> issues)
+    private void CheckMissingForeignKeys(RelationshipMap? relationships, string providerType, List<QualityIssue> issues)
     {
         if (relationships is null) return;
 
@@ -147,7 +147,9 @@ public partial class QualityAnalyzer : IAnalyzer
         {
             var severity = rel.Confidence >= 0.8 ? IssueSeverity.Warning : IssueSeverity.Info;
             var constraintName = $"FK_{rel.FromTable}_{rel.ToTable}_{rel.FromColumn}";
-            var sql = $"ALTER TABLE [{rel.FromSchema}].[{rel.FromTable}] ADD CONSTRAINT [{constraintName}] FOREIGN KEY ([{rel.FromColumn}]) REFERENCES [{rel.ToSchema}].[{rel.ToTable}] ([{rel.ToColumn}]);";
+            string Quote(string name) => SqlName.Quote(name, providerType);
+            var sql = $"ALTER TABLE {Quote(rel.FromSchema)}.{Quote(rel.FromTable)} ADD CONSTRAINT {Quote(constraintName)} "
+                + $"FOREIGN KEY ({Quote(rel.FromColumn)}) REFERENCES {Quote(rel.ToSchema)}.{Quote(rel.ToTable)} ({Quote(rel.ToColumn)});";
 
             issues.Add(new QualityIssue(
                 Category: "Referential Integrity",

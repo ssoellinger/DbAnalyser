@@ -258,6 +258,7 @@ export const useStore = create<AppState>((set, get) => ({
       databaseName: data.metadata.databaseName,
       isServerMode: data.metadata.isServerMode,
       serverName: data.metadata.serverName,
+      providerType: data.metadata.providerType ?? 'sqlserver',
       isConnecting: false,
       connectionError: null,
       result: data.result,

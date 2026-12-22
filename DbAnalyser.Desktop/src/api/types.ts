@@ -330,6 +330,8 @@ export interface DbaFile {
     serverName: string | null;
     databaseName: string | null;
     isServerMode: boolean;
+    /** Missing in files of older versions. */
+    providerType?: string;
     analyzerStatus: Record<AnalyzerName, AnalyzerStatus>;
   };
   result: AnalysisResult;

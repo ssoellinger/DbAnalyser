@@ -64,6 +64,22 @@ describe('formatColumnType', () => {
     expect(formatColumnType(col({ dataType: 'char', maxLength: 10 }))).toBe('char(10)');
   });
 
+  it('does not take the storage size of Oracle types for a length', () => {
+    expect(formatColumnType(col({ dataType: 'NUMBER', maxLength: 22 }))).toBe('NUMBER');
+    expect(formatColumnType(col({ dataType: 'NUMBER', maxLength: 22, precision: 10, scale: 2 }))).toBe('NUMBER(10,2)');
+    expect(formatColumnType(col({ dataType: 'NUMBER', maxLength: 22, scale: 0 }))).toBe('NUMBER(*,0)');
+    expect(formatColumnType(col({ dataType: 'TIMESTAMP(3)', maxLength: 11, scale: 3 }))).toBe('TIMESTAMP(3)');
+    expect(formatColumnType(col({ dataType: 'CLOB', maxLength: 4000 }))).toBe('CLOB');
+    expect(formatColumnType(col({ dataType: 'RAW', maxLength: 16 }))).toBe('RAW(16)');
+    expect(formatColumnType(col({ dataType: 'VARCHAR2', maxLength: 50 }))).toBe('VARCHAR2(50)');
+  });
+
+  it('keeps the length of PostgreSQL types', () => {
+    expect(formatColumnType(col({ dataType: 'character varying', maxLength: 50 }))).toBe('character varying(50)');
+    expect(formatColumnType(col({ dataType: 'bit', maxLength: 8 }))).toBe('bit(8)');
+    expect(formatColumnType(col({ dataType: 'bit', maxLength: 1 }))).toBe('bit');
+  });
+
   it('returns varbinary with length', () => {
     expect(formatColumnType(col({ dataType: 'varbinary', maxLength: 500 }))).toBe('varbinary(500)');
   });

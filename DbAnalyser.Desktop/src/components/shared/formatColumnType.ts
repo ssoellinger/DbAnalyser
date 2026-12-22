@@ -1,12 +1,13 @@
 import type { ColumnInfo } from '../../api/types';
 
-const NO_LENGTH_TYPES = new Set(['int', 'bigint', 'smallint', 'tinyint', 'bit', 'datetime', 'datetime2', 'date', 'time', 'float', 'real', 'uniqueidentifier', 'money', 'smallmoney', 'xml', 'image', 'text', 'ntext']);
+// For other types the database reports the storage size, which is not part of the type
+const LENGTH_TYPES = /char|binary|^raw$|^bit varying$/i;
 
 export function formatColumnType(c: ColumnInfo): string {
-  let t = c.dataType;
-  if (c.maxLength !== null && (c.maxLength > 0 || c.maxLength === -1) && !NO_LENGTH_TYPES.has(c.dataType.toLowerCase()))
-    t += `(${c.maxLength === -1 ? 'max' : c.maxLength})`;
-  if (c.precision !== null && c.scale !== null && ['decimal', 'numeric'].includes(c.dataType.toLowerCase()))
-    t += `(${c.precision},${c.scale})`;
-  return t;
+  const type = c.dataType.toLowerCase();
+  if (c.maxLength && (LENGTH_TYPES.test(type) || (type === 'bit' && c.maxLength > 1)))
+    return `${c.dataType}(${c.maxLength === -1 ? 'max' : c.maxLength})`;
+  if (['decimal', 'numeric', 'number'].includes(type) && c.scale != null && (c.precision != null || type === 'number'))
+    return `${c.dataType}(${c.precision ?? '*'},${c.scale})`;
+  return c.dataType;
 }

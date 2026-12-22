@@ -3,6 +3,7 @@ import { useStore } from '../../hooks/useStore';
 import { useAnalyzer } from '../../hooks/useAnalyzer';
 import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
+import { generateForeignKeyDdl } from '../code/tableDdlGenerator';
 import type { ColumnDef } from '../shared/tableFeatures';
 import type { ForeignKeyInfo, ObjectDependency, ImplicitRelationship } from '../../api/types';
 
@@ -120,7 +121,7 @@ function ImplicitTab({ data }: { data: ImplicitRelationship[] }) {
       id: 'sql',
       cell: ({ row }) => {
         const r = row.original;
-        const sql = `ALTER TABLE [${r.fromSchema}].[${r.fromTable}] ADD CONSTRAINT FK_${r.fromTable}_${r.toTable} FOREIGN KEY ([${r.fromColumn}]) REFERENCES [${r.toSchema}].[${r.toTable}]([${r.toColumn}]);`;
+        const sql = generateForeignKeyDdl(r);
         return (
           <button
             onClick={() => navigator.clipboard.writeText(sql)}

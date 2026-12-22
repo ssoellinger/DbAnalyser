@@ -184,13 +184,30 @@ export function buildSqlSchema(schema: DatabaseSchema | null | undefined, databa
 
 // ── SQL generation helpers for Query Explorer ──
 
-import type { TableInfo } from '../../api/types';
+import type { QueryResultSet, TableInfo } from '../../api/types';
 import { formatColumnType } from '../shared/formatColumnType';
 
 // Provider-aware identifier quoting
 export function quoteName(name: string, provider?: string): string {
-  if (provider === 'oracle' || provider === 'postgresql') return `"${name}"`;
-  return `[${name}]`;
+  if (provider === 'oracle' || provider === 'postgresql') return `"${name.replace(/"/g, '""')}"`;
+  return `[${name.replace(/]/g, ']]')}]`;
+}
+
+export function resultSetToInsert(resultSet: QueryResultSet, provider: string, tableName = 'TableName'): string {
+  const table = quoteName(tableName, provider);
+  if (resultSet.rows.length === 0) return `-- No rows to insert into ${table}`;
+
+  const toSql = (value: string | number | boolean | null): string => {
+    if (value === null) return 'NULL';
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'boolean') return provider === 'postgresql' ? (value ? 'TRUE' : 'FALSE') : value ? '1' : '0';
+    return `'${String(value).replace(/'/g, "''")}'`; // arrays, for example, are no strings
+  };
+
+  const columns = resultSet.columns.map((name) => quoteName(name, provider)).join(', ');
+  return resultSet.rows
+    .map((row) => `INSERT INTO ${table} (${columns}) VALUES (${row.map(toSql).join(', ')});`)
+    .join('\n');
 }
 
 function tableRef(table: TableInfo, provider?: string): string {

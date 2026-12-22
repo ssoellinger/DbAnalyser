@@ -3,45 +3,13 @@ import { DataTable } from '../shared/DataTable';
 import { OpenInCodeButton } from '../code/OpenInCodeButton';
 import type { ColumnDef } from '../shared/tableFeatures';
 import type { TableInfo, ColumnInfo, IndexInfo, ForeignKeyInfo } from '../../api/types';
+import { generateTableDdl } from '../code/tableDdlGenerator';
 import { formatColumnType } from '../shared/formatColumnType';
-
-function generateDdl(table: TableInfo): string {
-  const lines: string[] = [];
-  lines.push(`CREATE TABLE [${table.schemaName}].[${table.tableName}] (`);
-
-  const colLines: string[] = table.columns.map((c) => {
-    let line = `    [${c.name}] ${formatColumnType(c).toUpperCase()}`;
-    if (c.isIdentity) line += ' IDENTITY';
-    if (c.isComputed) line += ' /* computed */';
-    else line += c.isNullable ? ' NULL' : ' NOT NULL';
-    if (c.defaultValue) line += ` DEFAULT ${c.defaultValue}`;
-    return line;
-  });
-
-  const pkCols = table.columns.filter((c) => c.isPrimaryKey);
-  if (pkCols.length > 0) {
-    colLines.push(`    CONSTRAINT [PK_${table.tableName}] PRIMARY KEY (${pkCols.map((c) => `[${c.name}]`).join(', ')})`);
-  }
-
-  lines.push(colLines.join(',\n'));
-  lines.push(');');
-
-  if (table.foreignKeys.length > 0) {
-    lines.push('');
-    for (const fk of table.foreignKeys) {
-      lines.push(`ALTER TABLE [${table.schemaName}].[${table.tableName}]`);
-      lines.push(`    ADD CONSTRAINT [${fk.name}] FOREIGN KEY ([${fk.fromColumn}])`);
-      lines.push(`    REFERENCES [${fk.toSchema}].[${fk.toTable}] ([${fk.toColumn}]);`);
-    }
-  }
-
-  return lines.join('\n');
-}
 
 export function TableDetail({ table }: { table: TableInfo }) {
   const [showDdl, setShowDdl] = useState(false);
   const [copied, setCopied] = useState(false);
-  const ddl = useMemo(() => generateDdl(table), [table]);
+  const ddl = useMemo(() => generateTableDdl(table), [table]);
   const columnCols: ColumnDef<ColumnInfo, any>[] = [
     { header: '#', accessorKey: 'ordinalPosition', size: 40 },
     {
