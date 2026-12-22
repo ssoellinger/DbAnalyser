@@ -5,4 +5,5 @@ public record IndexInfo(
     string Type,
     bool IsUnique,
     bool IsClustered,
-    List<string> Columns);
+    List<string> Columns,
+    List<string>? IncludedColumns = null);

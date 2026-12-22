@@ -23,6 +23,21 @@ public class ReaderColumnHelperTests
     }
 
     [Fact]
+    public void AddColumnsFromReader_TimesInUtc_StayMarkedAsUtc()
+    {
+        var table = new DataTable();
+        var reader = CreateMockReader(["Zoned", "Plain"], [typeof(DateTime), typeof(DateTime)]);
+        reader.GetDataTypeName(0).Returns("timestamp with time zone");
+        reader.GetDataTypeName(1).Returns("timestamp without time zone");
+
+        ReaderColumnHelper.AddColumnsFromReader(table, reader);
+        table.Rows.Add(new DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 22, 9, 0, 0));
+
+        Assert.EndsWith("Z", ((DateTime)table.Rows[0][0]).ToString("O"));
+        Assert.EndsWith("0", ((DateTime)table.Rows[0][1]).ToString("O"));
+    }
+
+    [Fact]
     public void AddColumnsFromReader_SimpleColumns_AddsAll()
     {
         var table = new DataTable();

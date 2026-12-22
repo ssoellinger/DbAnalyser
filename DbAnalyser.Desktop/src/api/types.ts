@@ -67,6 +67,7 @@ export interface IndexInfo {
   isUnique: boolean;
   isClustered: boolean;
   columns: string[];
+  includedColumns?: string[] | null;
 }
 
 export interface ForeignKeyInfo {

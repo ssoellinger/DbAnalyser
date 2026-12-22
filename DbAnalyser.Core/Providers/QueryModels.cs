@@ -13,7 +13,7 @@ public record ColumnRow(
 
 public record IndexRow(
     string SchemaName, string TableName, string IndexName, string IndexType,
-    bool IsUnique, bool IsClustered, string Columns);
+    bool IsUnique, bool IsClustered, string Columns, string? IncludedColumns = null);
 
 public record ForeignKeyRow(
     string FkName, string FromSchema, string FromTable, string FromColumn,

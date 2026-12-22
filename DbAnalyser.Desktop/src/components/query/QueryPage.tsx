@@ -192,6 +192,11 @@ export function QueryPage() {
       const result = await api.executeQuery(sessionId, sqlText, maxRows || undefined, timeoutSeconds, selectedDb || undefined, showPlan, showStats, controller.signal);
       setResponse(result);
 
+      // Without a table to show, the messages are the result, such as the errors of a procedure that did not compile
+      const messages = result.messages ?? [];
+      if (!result.error && !result.executionPlan && messages.length > 0 && !(showStats && hasIoStats(messages))
+        && result.resultSets.every((rs) => rs.columns.length === 0)) setResultsView('messages');
+
       // Jump to error location if possible
       if (result.error) {
         const view = viewRef.current;

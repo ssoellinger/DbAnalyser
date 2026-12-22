@@ -38,7 +38,7 @@ export function TableDetail({ table }: { table: TableInfo }) {
     { header: 'Type', accessorKey: 'type' },
     { header: 'Unique', accessorKey: 'isUnique', cell: ({ getValue }) => getValue() ? 'Yes' : 'No' },
     { header: 'Clustered', accessorKey: 'isClustered', cell: ({ getValue }) => getValue() ? 'Yes' : 'No' },
-    { header: 'Columns', accessorFn: (r) => r.columns.join(', ') },
+    { header: 'Columns', accessorFn: (r) => r.columns.join(', ') + (r.includedColumns ? ` (includes ${r.includedColumns.join(', ')})` : '') },
   ];
 
   const fkCols: ColumnDef<ForeignKeyInfo, any>[] = [

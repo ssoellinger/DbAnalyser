@@ -359,7 +359,7 @@ function DetailPanel({ item, result, onBack, onClose }: {
     { header: 'Index', accessorKey: 'name' },
     { header: 'Type', accessorKey: 'type' },
     { header: 'Unique', accessorKey: 'isUnique', cell: ({ getValue }) => getValue() ? 'Yes' : 'No' },
-    { header: 'Columns', accessorFn: (r) => r.columns.join(', ') },
+    { header: 'Columns', accessorFn: (r) => r.columns.join(', ') + (r.includedColumns ? ` (includes ${r.includedColumns.join(', ')})` : '') },
   ];
 
   const fkCols: ColumnDef<ForeignKeyInfo, any>[] = [

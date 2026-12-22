@@ -6,11 +6,17 @@ import { useStore } from '../../hooks/useStore';
 const connectedProvider = () => useStore.getState().providerType;
 
 function columnDdl(c: ColumnInfo, provider: string): string {
+  if (provider === 'sqlserver' && c.isComputed && c.defaultValue) {
+    // Only a stored value can be declared as required
+    const required = !c.isNullable && c.defaultValue.endsWith(' PERSISTED') ? ' NOT NULL' : '';
+    return `    ${quoteName(c.name, provider)} AS ${c.defaultValue}${required}`;
+  }
+
   const type = formatColumnType(c);
   const line = `    ${quoteName(c.name, provider)} ${provider === 'sqlserver' ? type.toUpperCase() : type}`;
 
   if (c.isComputed) {
-    if (!c.defaultValue || provider === 'sqlserver') return `${line} /* computed */`;
+    if (!c.defaultValue) return `${line} /* computed */`;
     return `${line} GENERATED ALWAYS AS (${c.defaultValue}) ${provider === 'oracle' ? 'VIRTUAL' : 'STORED'}`;
   }
 
@@ -23,17 +29,19 @@ function columnDdl(c: ColumnInfo, provider: string): string {
 
 function indexDdl(table: TableInfo, index: TableInfo['indexes'][number], provider: string): string {
   const isColumn = (name: string) => table.columns.some((c) => c.name === name);
-  if (provider === 'oracle' && !index.columns.every(isColumn))
-    return `-- Index ${quoteName(index.name, provider)} is left out because it is built on an expression`;
-
   const name = quoteName(index.name, provider);
   const kind = provider === 'sqlserver' ? (index.isClustered ? 'CLUSTERED ' : 'NONCLUSTERED ')
-    : provider === 'oracle' && index.type === 'BITMAP' ? 'BITMAP ' : '';
+    : provider === 'oracle' && index.type.endsWith('BITMAP') ? 'BITMAP ' : '';
   const method = provider === 'postgresql' && index.type !== 'btree' ? ` USING ${index.type}` : '';
-  // PostgreSQL gives expressions as SQL text
-  const columns = index.columns.map((c) => (provider === 'postgresql' && !isColumn(c) ? c : quoteName(c, provider)));
+  // Oracle and PostgreSQL give expressions as SQL text
+  const column = (c: string): string => {
+    if (provider === 'sqlserver' || isColumn(c)) return quoteName(c, provider);
+    return provider === 'oracle' && c.endsWith(' DESC') ? `${column(c.slice(0, -5))} DESC` : c;
+  };
+  const included = index.includedColumns?.length
+    ? ` INCLUDE (${index.includedColumns.map((c) => quoteName(c, provider)).join(', ')})` : '';
   return `CREATE ${index.isUnique ? 'UNIQUE ' : ''}${kind}INDEX ${provider === 'oracle' ? `${quoteName(table.schemaName, provider)}.${name}` : name}\n`
-    + `    ON ${quoteName(table.schemaName, provider)}.${quoteName(table.tableName, provider)}${method} (${columns.join(', ')});`;
+    + `    ON ${quoteName(table.schemaName, provider)}.${quoteName(table.tableName, provider)}${method} (${index.columns.map(column).join(', ')})${included};`;
 }
 
 function ruleDdl(event: 'DELETE' | 'UPDATE', rule: string): string {
@@ -140,8 +148,7 @@ export function generateSequenceDdl(seq: SequenceInfo, provider = connectedProvi
 }
 
 export function generateUdtDdl(udt: UserDefinedTypeInfo, provider = connectedProvider()): string {
-  // Oracle stores the source without CREATE, and the type ends with a slash
-  if (udt.definition) return provider === 'oracle' ? `CREATE OR REPLACE ${udt.definition.trim()}\n/` : udt.definition;
+  if (udt.definition) return udt.definition;
   const name = `${quoteName(udt.schemaName, provider)}.${quoteName(udt.typeName, provider)}`;
   if (udt.isTableType) {
     return `-- Table Type: ${udt.fullName}\nCREATE TYPE ${name} AS TABLE (\n    -- columns defined in system catalog\n);`;

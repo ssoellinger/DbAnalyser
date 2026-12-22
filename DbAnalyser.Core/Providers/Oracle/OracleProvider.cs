@@ -112,28 +112,27 @@ public class OracleProvider : IDbProvider
     {
         await using var conn = await OpenForQueriesAsync(connectionStringOverride, ct);
 
-        await using var cmd = new OracleCommand(OracleStatement.Normalize(sql), conn);
-        cmd.CommandTimeout = timeoutSeconds;
-
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
-
-        return results;
+        return await RunScriptAsync(conn, sql, maxRows, timeoutSeconds, [], ct);
     }
 
     public async Task<QueryExecutionResult> ExecuteQueryFullAsync(string sql, string connectionString, int maxRows = 1000, int timeoutSeconds = 30, bool showPlan = false, bool showStats = false, CancellationToken ct = default)
     {
         var messages = new List<string>();
-        sql = OracleStatement.Normalize(sql);
-
         // Plan mode: EXPLAIN PLAN FOR + DBMS_XPLAN
         if (showPlan)
         {
+            var statements = OracleStatement.Split(sql);
+            if (statements.Count != 1)
+            {
+                messages.Add("The execution plan is shown for one statement at a time. Select a single statement.");
+                return new QueryExecutionResult([], messages);
+            }
+
             try
             {
                 await using var planConn = await OpenForQueriesAsync(connectionString, ct);
 
-                await using var explainCmd = new OracleCommand($"EXPLAIN PLAN FOR {sql}", planConn) { CommandTimeout = timeoutSeconds };
+                await using var explainCmd = new OracleCommand($"EXPLAIN PLAN FOR {statements[0]}", planConn) { CommandTimeout = timeoutSeconds };
                 await explainCmd.ExecuteNonQueryAsync(ct);
 
                 await using var planCmd = new OracleCommand("SELECT PLAN_TABLE_OUTPUT FROM TABLE(DBMS_XPLAN.DISPLAY())", planConn) { CommandTimeout = timeoutSeconds };
@@ -168,18 +167,67 @@ public class OracleProvider : IDbProvider
                     + "A database administrator can allow it with GRANT SELECT ANY DICTIONARY.");
         }
 
-        var limitedSql = SqlRowLimiter.ApplyRowLimitForOracle(sql, maxRows);
-        await using var cmd = new OracleCommand(limitedSql, conn) { CommandTimeout = timeoutSeconds };
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
-
-        ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+        var results = await RunScriptAsync(conn, sql, maxRows, timeoutSeconds, messages, ct);
 
         if (before is not null && await ReadSessionStatisticsAsync(conn, ct) is { } after)
             messages.AddRange(SessionStatistics.Select(name =>
                 $"IO: {name} = {after.GetValueOrDefault(name) - before.GetValueOrDefault(name)}"));
 
         return new QueryExecutionResult(results, messages);
+    }
+
+    /// <summary>Runs one statement after the other, because Oracle accepts only one at a time.</summary>
+    private static async Task<List<DataTable>> RunScriptAsync(
+        OracleConnection conn, string script, int maxRows, int timeoutSeconds, List<string> messages, CancellationToken ct)
+    {
+        var results = new List<DataTable>();
+        var statements = OracleStatement.Split(script);
+        for (var i = 0; i < statements.Count; i++)
+        {
+            try
+            {
+                var sql = SqlRowLimiter.ApplyRowLimitForOracle(statements[i], maxRows);
+                await using var cmd = new OracleCommand(sql, conn) { CommandTimeout = timeoutSeconds };
+                await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
+                results.AddRange(await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct));
+                ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+            }
+            catch (OracleException ex) when (statements.Count > 1 && !ct.IsCancellationRequested)
+            {
+                throw new InvalidOperationException(
+                    $"Statement {i + 1} of {statements.Count} failed, the ones after it were not run. {ex.Message}", ex);
+            }
+
+            if (OracleStatement.CreatedProgram(statements[i]) is { } program)
+                await AddCompileErrorsAsync(conn, program, messages, ct);
+        }
+
+        if (statements.Count <= 1) return results;
+
+        // A script of several statements only shows those that return something
+        var tables = results.Where(t => t.Columns.Count > 0).ToList();
+        return tables.Count > 0 ? tables : results.Take(1).ToList();
+    }
+
+    /// <summary>Oracle creates a program even if it does not compile, and reports that only in this view.</summary>
+    private static async Task AddCompileErrorsAsync(
+        OracleConnection conn, (string Type, string? Owner, string Name) program, List<string> messages, CancellationToken ct)
+    {
+        await using var cmd = new OracleCommand("""
+            SELECT LINE, POSITION, TEXT FROM ALL_ERRORS
+            WHERE OWNER = NVL(:owner, SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')) AND NAME = :name AND TYPE = :type AND ATTRIBUTE = 'ERROR'
+            ORDER BY SEQUENCE
+            """, conn) { BindByName = true };
+        cmd.Parameters.Add("owner", (object?)program.Owner ?? DBNull.Value);
+        cmd.Parameters.Add("name", program.Name);
+        cmd.Parameters.Add("type", program.Type);
+
+        var errors = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            errors.Add($"line {reader.GetValue(0)}, column {reader.GetValue(1)}: {reader.GetString(2).Trim()}");
+        if (errors.Count > 0)
+            messages.Add($"{program.Type} {program.Name} was created, but has errors:\n{string.Join("\n", errors)}");
     }
 
     private static readonly string[] SessionStatistics =
@@ -241,12 +289,7 @@ public class OracleProvider : IDbProvider
 
         var messages = new List<string>();
 
-        await using var cmd = new OracleCommand(OracleStatement.Normalize(sql), entry.Connection) { CommandTimeout = timeoutSeconds };
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
-
-        ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
-
+        var results = await RunScriptAsync(entry.Connection, sql, maxRows, timeoutSeconds, messages, ct);
         return new QueryExecutionResult(results, messages);
     }
 

@@ -88,7 +88,8 @@ export function saveQueryTabs(key: string, tabs: QueryTab[], activeTabId: string
 
 // ── SQL statement splitting ──
 
-const PLSQL_BLOCK = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN\b|DECLARE\b|<<|CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b)/i;
+// A single \s, because \s+ inside the repetition takes forever for many blanks
+const PLSQL_BLOCK = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN\b|DECLARE\b|<<|CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b)/i;
 
 /**
  * Find the SQL statement at the cursor position, delimited by GO or semicolons.
@@ -193,6 +194,22 @@ export function quoteName(name: string, provider?: string): string {
   return `[${name.replace(/]/g, ']]')}]`;
 }
 
+// The API sends dates with seven decimals, such as 2026-12-22T10:00:00.1230000+01:00
+const DATE_VALUE = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.(\d{7})(Z|[+-]\d\d:\d\d)?$/;
+
+/** A date as every date type of the database accepts it, or null if the text is no date. */
+function dateToSql(text: string, provider: string): string | null {
+  const match = DATE_VALUE.exec(text);
+  if (!match || provider === 'postgresql') return null;
+  const [, date, time, decimals, zone] = match;
+  const digits = decimals.replace(/0+$/, '');
+  const exact = digits ? `${time}.${digits}` : time;
+  if (provider === 'oracle') return `TIMESTAMP '${date} ${exact}${zone ? ` ${zone === 'Z' ? '+00:00' : zone}` : ''}'`;
+  const literal = `'${date}T${exact}${zone ?? ''}'`;
+  // The type datetime rejects text with more than three decimals
+  return digits.length > 3 && !zone ? `CAST(${literal} AS datetime2)` : literal;
+}
+
 export function resultSetToInsert(resultSet: QueryResultSet, provider: string, tableName = 'TableName'): string {
   const table = quoteName(tableName, provider);
   if (resultSet.rows.length === 0) return `-- No rows to insert into ${table}`;
@@ -201,7 +218,8 @@ export function resultSetToInsert(resultSet: QueryResultSet, provider: string, t
     if (value === null) return 'NULL';
     if (typeof value === 'number') return String(value);
     if (typeof value === 'boolean') return provider === 'postgresql' ? (value ? 'TRUE' : 'FALSE') : value ? '1' : '0';
-    return `'${String(value).replace(/'/g, "''")}'`; // arrays, for example, are no strings
+    const text = String(value); // arrays, for example, are no strings
+    return dateToSql(text, provider) ?? `'${text.replace(/'/g, "''")}'`;
   };
 
   const columns = resultSet.columns.map((name) => quoteName(name, provider)).join(', ');
@@ -217,7 +235,7 @@ function tableRef(table: TableInfo, provider?: string): string {
 /** Statement that runs a procedure or function. A package cannot be run itself, only what it contains. */
 export function generateExec(ref: string, provider: string, definition?: string): string {
   if (provider !== 'oracle') return `EXEC ${ref};\n`;
-  const member = /^\s*package\b/i.test(definition ?? '') ? '.' : '';
+  const member = /^\s*(create or replace\s+)?package\b/i.test(definition ?? '') ? '.' : '';
   return `BEGIN ${ref}${member}; END;\n/\n`;
 }
 

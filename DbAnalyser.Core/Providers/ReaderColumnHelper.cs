@@ -86,7 +86,11 @@ public static class ReaderColumnHelper
             }
 
             usedNames[name] = usedNames.GetValueOrDefault(name, 0);
-            table.Columns.Add(name, types[i]);
+            var column = table.Columns.Add(name, types[i]);
+
+            // PostgreSQL returns these in UTC. By default a DataTable forgets that, and the time looks like a local one.
+            if (types[i] == typeof(DateTime) && reader.GetDataTypeName(i) == "timestamp with time zone")
+                column.DateTimeMode = DataSetDateTime.Utc;
         }
     }
 

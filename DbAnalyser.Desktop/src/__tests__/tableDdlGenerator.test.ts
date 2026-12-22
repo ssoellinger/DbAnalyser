@@ -54,7 +54,7 @@ describe('generateTableDdl', () => {
         col('D', 'DATE', { maxLength: 7, isNullable: false, defaultValue: 'sysdate' }),
         col('V', 'NUMBER', { isComputed: true, defaultValue: '"Id"*2' }),
       ],
-      { indexes: [index('SYS_C1', ['Id'], true), index('IX', ['D'], true), index('IX_F', ['SYS_NC00012$'])] },
+      { indexes: [index('SYS_C1', ['Id'], true), index('IX', ['D'], true), index('IX_F', ['LOWER("V")', 'D DESC'], false, 'FUNCTION-BASED BITMAP')] },
     ), 'oracle');
 
     expect(ddl).toBe([
@@ -67,7 +67,8 @@ describe('generateTableDdl', () => {
       '',
       'CREATE UNIQUE INDEX "S"."IX"',
       '    ON "S"."T" ("D");',
-      '-- Index "IX_F" is left out because it is built on an expression',
+      'CREATE BITMAP INDEX "S"."IX_F"',
+      '    ON "S"."T" (LOWER("V"), "D" DESC);',
     ].join('\n'));
   });
 
@@ -94,6 +95,16 @@ describe('generateTableDdl', () => {
       'CREATE INDEX "gx"',
       '    ON "S"."T" USING gin ("m");',
     ].join('\n'));
+  });
+
+  it('writes computed and included columns of SQL Server', () => {
+    const ddl = generateTableDdl(table(
+      [id('int'), col('W', 'int', { isComputed: true, defaultValue: '([Id]*(2))' }),
+        col('P', 'int', { isComputed: true, isNullable: false, defaultValue: '([Id]*(3)) PERSISTED' })],
+      { indexes: [{ ...index('IX', ['W']), includedColumns: ['P', 'Id'] }] },
+    ), 'sqlserver');
+    expect(ddl).toContain('    [W] AS ([Id]*(2)),\n    [P] AS ([Id]*(3)) PERSISTED NOT NULL,');
+    expect(ddl).toContain('ON [S].[T] ([W]) INCLUDE ([P], [Id]);');
   });
 
   it('keeps a primary key without clustered index', () => {
@@ -136,7 +147,7 @@ describe('scripts of other objects', () => {
   it('writes types and synonyms', () => {
     const type: UserDefinedTypeInfo = {
       schemaName: 'S', typeName: 'A', fullName: 'S.A', baseType: 'object', isTableType: false, isNullable: true, maxLength: null,
-      definition: 'type a as object (x number);',
+      definition: 'CREATE OR REPLACE type a as object (x number);\n/',
     };
     expect(generateUdtDdl(type, 'oracle')).toBe('CREATE OR REPLACE type a as object (x number);\n/');
     const synonym = { schemaName: 'S', synonymName: 'Y', fullName: 'S.Y', baseObjectName: 'S.Parent' };

@@ -15,7 +15,10 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
                 -- arrays and user-defined types are only named in the system catalog
                 CASE WHEN c.data_type IN ('ARRAY', 'USER-DEFINED') THEN (
                     SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
-                    WHERE a.attrelid = format('%I.%I', c.table_schema, c.table_name)::regclass AND a.attname = c.column_name
+                    WHERE a.attrelid = ( -- a cast to regclass would fail if the table is dropped meanwhile
+                            SELECT t.oid FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace
+                            WHERE n.nspname = c.table_schema AND t.relname = c.table_name)
+                        AND a.attname = c.column_name
                 ) ELSE c.data_type::text END AS data_type,
                 c.character_maximum_length,
                 c.numeric_precision,
@@ -71,7 +74,16 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
         (SELECT string_agg(COALESCE(a.attname::text, replace(pg_get_indexdef(ix.indexrelid, k.position::int, true), ', ', ',')),
                            ', ' ORDER BY k.position)
          FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, position)
-         LEFT JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum)
+         LEFT JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum
+         WHERE k.position <= COALESCE((to_jsonb(ix)->>'indnkeyatts')::int, ix.indnatts))
+        """;
+
+    // Read through JSON, because the column with the number of key columns only exists since version 11
+    private const string IncludedColumns = """
+        (SELECT string_agg(a.attname::text, ', ' ORDER BY k.position)
+         FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, position)
+         JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum
+         WHERE k.position > (to_jsonb(ix)->>'indnkeyatts')::int)
         """;
 
     public async Task<List<IndexRow>> GetAllIndexesAsync(IDbProvider provider, CancellationToken ct)
@@ -84,7 +96,8 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
                 am.amname AS index_type,
                 ix.indisunique AS is_unique,
                 CASE WHEN ix.indisclustered THEN true ELSE false END AS is_clustered,
-                {IndexColumns} AS columns
+                {IndexColumns} AS columns,
+                {IncludedColumns} AS included_columns
             FROM pg_index ix
             JOIN pg_class i ON ix.indexrelid = i.oid
             JOIN pg_class t ON ix.indrelid = t.oid
@@ -102,7 +115,8 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
             IndexType: r["index_type"].ToString()!,
             IsUnique: Convert.ToBoolean(r["is_unique"]),
             IsClustered: Convert.ToBoolean(r["is_clustered"]),
-            Columns: r["columns"].ToString()!
+            Columns: r["columns"].ToString()!,
+            IncludedColumns: r["included_columns"] as string
         )).ToList();
     }
 

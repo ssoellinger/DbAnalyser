@@ -69,6 +69,36 @@ public class OracleCatalogQueries : ICatalogQueries
         )).ToList();
     }
 
+    /// <summary>
+    /// The columns of each index by owner and name. Descending and function-based columns have a generated name;
+    /// their expression says what is indexed. It is a LONG, which cannot be aggregated in SQL.
+    /// </summary>
+    internal static async Task<ILookup<(string Owner, string Name), string>> ReadIndexColumnsAsync(IDbProvider provider, CancellationToken ct)
+    {
+        var rows = await provider.ExecuteQueryAsync($"""
+            SELECT c.INDEX_OWNER, c.INDEX_NAME, c.COLUMN_NAME, c.DESCEND, e.COLUMN_EXPRESSION
+            FROM ALL_IND_COLUMNS c
+            LEFT JOIN ALL_IND_EXPRESSIONS e
+                ON e.INDEX_OWNER = c.INDEX_OWNER AND e.INDEX_NAME = c.INDEX_NAME AND e.COLUMN_POSITION = c.COLUMN_POSITION
+            WHERE 1=1
+            {SchemaFilter(provider, "c.TABLE_OWNER")}
+            ORDER BY c.INDEX_OWNER, c.INDEX_NAME, c.COLUMN_POSITION
+            """, ct);
+        return rows.Rows.Cast<DataRow>().ToLookup(
+            r => (r["INDEX_OWNER"].ToString()!, r["INDEX_NAME"].ToString()!), IndexColumnText);
+    }
+
+    private static string IndexColumnText(DataRow row)
+    {
+        if (row["COLUMN_EXPRESSION"] is not string expression)
+            return row["COLUMN_NAME"].ToString()!;
+        if (row["DESCEND"].ToString() != "DESC")
+            return expression;
+
+        var isName = expression.Length > 2 && expression[0] == '"' && expression.IndexOf('"', 1) == expression.Length - 1;
+        return $"{(isName ? expression[1..^1] : expression)} DESC";
+    }
+
     public async Task<List<IndexRow>> GetAllIndexesAsync(IDbProvider provider, CancellationToken ct)
     {
         var data = await provider.ExecuteQueryAsync($"""
@@ -78,23 +108,26 @@ public class OracleCatalogQueries : ICatalogQueries
                 i.INDEX_NAME AS IndexName,
                 i.INDEX_TYPE AS IndexType,
                 CASE WHEN i.UNIQUENESS = 'UNIQUE' THEN 1 ELSE 0 END AS IsUnique,
-                LISTAGG(ic.COLUMN_NAME, ', ') WITHIN GROUP (ORDER BY ic.COLUMN_POSITION) AS Columns
+                i.OWNER AS IndexOwner
             FROM ALL_INDEXES i
-            JOIN ALL_IND_COLUMNS ic ON i.INDEX_NAME = ic.INDEX_NAME AND i.OWNER = ic.INDEX_OWNER
             WHERE 1=1
             {SchemaFilter(provider, "i.TABLE_OWNER")}
-            GROUP BY i.TABLE_OWNER, i.TABLE_NAME, i.INDEX_NAME, i.INDEX_TYPE, i.UNIQUENESS
             ORDER BY i.TABLE_OWNER, i.TABLE_NAME, i.INDEX_NAME
             """, ct);
 
-        return data.Rows.Cast<DataRow>().Select(r => new IndexRow(
+        var columns = await ReadIndexColumnsAsync(provider, ct);
+        static (string, string) Key(DataRow r) => (r["IndexOwner"].ToString()!, r["IndexName"].ToString()!);
+
+        // Indexes of large objects have no columns
+        return data.Rows.Cast<DataRow>().Where(r => columns.Contains(Key(r))).Select(r => new IndexRow(
             SchemaName: r["SchemaName"].ToString()!,
             TableName: r["TableName"].ToString()!,
             IndexName: r["IndexName"].ToString()!,
             IndexType: r["IndexType"].ToString()!,
             IsUnique: Convert.ToInt32(r["IsUnique"]) == 1,
             IsClustered: false,
-            Columns: r["Columns"].ToString()!
+            // ", " separates the columns, so it must not appear within an expression
+            Columns: string.Join(", ", columns[Key(r)].Select(column => column.Replace(", ", ",")))
         )).ToList();
     }
 
@@ -183,7 +216,7 @@ public class OracleCatalogQueries : ICatalogQueries
         return units.Select(u => new FunctionRow(u.Schema, u.Name, "FUNCTION", u.Definition, u.LastModified)).ToList();
     }
 
-    private static async Task<List<(string Schema, string Name, string Definition, DateTime? LastModified)>> GetProgramUnitsAsync(
+    private static async Task<List<(string Schema, string Name, string Definition, bool HasSource, DateTime? LastModified)>> GetProgramUnitsAsync(
         IDbProvider provider, string objectTypes, string sourceTypes, CancellationToken ct)
     {
         var objects = await provider.ExecuteQueryAsync($"""
@@ -194,7 +227,8 @@ public class OracleCatalogQueries : ICatalogQueries
             ORDER BY o.OWNER, o.OBJECT_NAME
             """, ct);
 
-        // 'PACKAGE' sorts before 'PACKAGE BODY', so the specification comes first
+        // 'PACKAGE' sorts before 'PACKAGE BODY', so the specification comes first.
+        // Oracle stores the source without CREATE; a slash ends each unit.
         var source = await provider.ExecuteQueryAsync($"""
             SELECT s.OWNER, s.NAME, s.TYPE, s.TEXT
             FROM ALL_SOURCE s
@@ -206,14 +240,15 @@ public class OracleCatalogQueries : ICatalogQueries
             .GroupBy(r => (r["OWNER"].ToString()!, r["NAME"].ToString()!))
             .ToDictionary(g => g.Key, g => string.Join("\n/\n\n", g
                 .GroupBy(r => r["TYPE"].ToString())
-                .Select(part => string.Concat(part.Select(r => r["TEXT"].ToString())).TrimEnd())));
+                .Select(part => "CREATE OR REPLACE " + string.Concat(part.Select(r => r["TEXT"].ToString())).Trim())) + "\n/");
 
         return objects.Rows.Cast<DataRow>().Select(r =>
         {
             var schema = r["OWNER"].ToString()!;
             var name = r["OBJECT_NAME"].ToString()!;
+            var definition = definitions.GetValueOrDefault((schema, name));
             return (schema, name,
-                definitions.GetValueOrDefault((schema, name)) ?? $"-- No source available for {schema}.{name}",
+                definition ?? $"-- No source available for {schema}.{name}", definition is not null,
                 r["LAST_DDL_TIME"] is DBNull ? null : (DateTime?)Convert.ToDateTime(r["LAST_DDL_TIME"]));
         }).ToList();
     }
@@ -236,6 +271,10 @@ public class OracleCatalogQueries : ICatalogQueries
             ORDER BY t.OWNER, t.TRIGGER_NAME
             """, ct);
 
+        // TRIGGER_BODY has no header, so it is only used where the source is not available
+        var sources = (await GetProgramUnitsAsync(provider, "'TRIGGER'", "'TRIGGER'", ct))
+            .Where(u => u.HasSource).ToDictionary(u => (u.Schema, u.Name), u => u.Definition);
+
         return data.Rows.Cast<DataRow>().Select(r => new TriggerRow(
             SchemaName: r["SchemaName"].ToString()!,
             TriggerName: r["TriggerName"].ToString()!,
@@ -245,7 +284,8 @@ public class OracleCatalogQueries : ICatalogQueries
             TriggerType: r["TriggerType"].ToString()!,
             TriggerEvents: r["TriggerEvents"].ToString()!,
             IsEnabled: Convert.ToInt32(r["IsEnabled"]) == 1,
-            Definition: r["Definition"]?.ToString() ?? ""
+            Definition: sources.GetValueOrDefault((r["SchemaName"].ToString()!, r["TriggerName"].ToString()!))
+                ?? r["Definition"]?.ToString() ?? ""
         )).ToList();
     }
 

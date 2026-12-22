@@ -5,6 +5,27 @@ namespace DbAnalyser.IntegrationTests;
 public class PostgreSqlSchemaTests
 {
     [PostgresFact]
+    public async Task IncludedColumns_AreNoKeyColumns()
+    {
+        var bundle = new PostgreSqlBundle();
+        await using var provider = await bundle.Factory.CreateAsync(
+            new TestFixture().PostgresConnectionString!, CancellationToken.None);
+        var name = $"dba_{Guid.NewGuid():N}"[..14];
+
+        await provider.ExecuteQueryAsync(
+            $"CREATE TABLE {name} (a integer, b integer, c integer); CREATE INDEX ON {name} (b, a) INCLUDE (c);", CancellationToken.None);
+        try
+        {
+            var index = Assert.Single(await bundle.CatalogQueries.GetAllIndexesAsync(provider, CancellationToken.None), i => i.TableName == name);
+            Assert.Equal(("b, a", "c"), (index.Columns, index.IncludedColumns));
+        }
+        finally
+        {
+            await provider.ExecuteQueryAsync($"DROP TABLE {name}", CancellationToken.None);
+        }
+    }
+
+    [PostgresFact]
     public async Task ColumnsAndTypes_CanBeScripted()
     {
         var bundle = new PostgreSqlBundle();

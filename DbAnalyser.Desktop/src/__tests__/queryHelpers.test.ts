@@ -32,6 +32,12 @@ function table(schema = 'dbo', name = 'Orders', columns: { name: string; dataTyp
 }
 
 describe('getStatementAtCursor', () => {
+  it('copes with many blanks before an Oracle statement', () => {
+    const start = performance.now();
+    expect(getStatementAtCursor(' '.repeat(26) + 'SELECT 1 FROM dual', 30, 'oracle')).toBe('SELECT 1 FROM dual');
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
   it('returns full text when no delimiters', () => {
     expect(getStatementAtCursor('SELECT * FROM Orders', 5)).toBe('SELECT * FROM Orders');
   });
@@ -198,6 +204,7 @@ describe('generateExec', () => {
 
   it('leaves room for the member of an Oracle package', () => {
     expect(generateExec('"HR"."K"', 'oracle', 'PACKAGE K AS')).toContain('BEGIN "HR"."K".; END;');
+    expect(generateExec('"HR"."K"', 'oracle', 'CREATE OR REPLACE PACKAGE K AS')).toContain('BEGIN "HR"."K".; END;');
   });
 });
 
@@ -221,6 +228,18 @@ describe('resultSetToInsert', () => {
     expect(resultSetToInsert(resultSet, 'sqlserver')).toBe(`INSERT INTO [TableName] ([Id], [Ok], [N]) VALUES (1, 1, 'it''s');`);
     expect(resultSetToInsert(resultSet, 'oracle')).toBe(`INSERT INTO "TableName" ("Id", "Ok", "N") VALUES (1, 1, 'it''s');`);
     expect(resultSetToInsert(resultSet, 'postgresql')).toBe(`INSERT INTO "TableName" ("Id", "Ok", "N") VALUES (1, TRUE, 'it''s');`);
+  });
+
+  it('writes dates in a way every date column accepts', () => {
+    const insert = (value: string, provider: string) =>
+      resultSetToInsert({ columns: ['d'], rows: [[value]] } as unknown as QueryResultSet, provider).match(/VALUES \((.*)\);/)![1];
+    expect(insert('2026-12-22T10:00:00.1234567', 'oracle')).toBe(`TIMESTAMP '2026-12-22 10:00:00.1234567'`);
+    expect(insert('2026-12-22T10:00:00.0000000Z', 'oracle')).toBe(`TIMESTAMP '2026-12-22 10:00:00 +00:00'`);
+    expect(insert('2026-12-22T10:00:00.5000000+01:00', 'oracle')).toBe(`TIMESTAMP '2026-12-22 10:00:00.5 +01:00'`);
+    expect(insert('2026-12-22T10:00:00.0000000', 'sqlserver')).toBe(`'2026-12-22T10:00:00'`);
+    expect(insert('2026-12-22T10:00:00.1233333', 'sqlserver')).toBe(`CAST('2026-12-22T10:00:00.1233333' AS datetime2)`);
+    expect(insert('2026-12-22T10:00:00.5000000+01:00', 'sqlserver')).toBe(`'2026-12-22T10:00:00.5+01:00'`);
+    expect(insert('2026-12-22', 'oracle')).toBe(`'2026-12-22'`);
   });
 
   it('accepts values that are no strings', () => {

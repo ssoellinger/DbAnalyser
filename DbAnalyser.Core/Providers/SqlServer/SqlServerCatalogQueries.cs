@@ -17,7 +17,11 @@ public class SqlServerCatalogQueries : ICatalogQueries
                 c.NUMERIC_PRECISION,
                 c.NUMERIC_SCALE,
                 c.IS_NULLABLE,
-                c.COLUMN_DEFAULT,
+                ISNULL(c.COLUMN_DEFAULT, (
+                    SELECT cc.definition + CASE WHEN cc.is_persisted = 1 THEN ' PERSISTED' ELSE '' END
+                    FROM sys.computed_columns cc
+                    WHERE cc.object_id = OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)) AND cc.name = c.COLUMN_NAME
+                )) AS COLUMN_DEFAULT,
                 c.ORDINAL_POSITION,
                 CASE WHEN pk.COLUMN_NAME IS NOT NULL THEN 1 ELSE 0 END AS IS_PRIMARY_KEY,
                 COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)), c.COLUMN_NAME, 'IsIdentity') AS IS_IDENTITY,
@@ -72,7 +76,14 @@ public class SqlServerCatalogQueries : ICatalogQueries
                        WHERE ic2.object_id = i.object_id AND ic2.index_id = i.index_id
                          AND (ic2.is_included_column = 0 OR i.type IN (5, 6)) -- columnstore indexes have no key
                        ORDER BY ic2.key_ordinal
-                       FOR XML PATH('')), 1, 2, '') AS Columns
+                       FOR XML PATH('')), 1, 2, '') AS Columns,
+                CASE WHEN i.type NOT IN (5, 6) THEN
+                    STUFF((SELECT ', ' + c2.name
+                           FROM sys.index_columns ic2
+                           JOIN sys.columns c2 ON ic2.object_id = c2.object_id AND ic2.column_id = c2.column_id
+                           WHERE ic2.object_id = i.object_id AND ic2.index_id = i.index_id AND ic2.is_included_column = 1
+                           ORDER BY ic2.index_column_id
+                           FOR XML PATH('')), 1, 2, '') END AS IncludedColumns
             FROM sys.indexes i
             JOIN sys.tables t ON i.object_id = t.object_id
             JOIN sys.schemas s ON t.schema_id = s.schema_id
@@ -87,7 +98,8 @@ public class SqlServerCatalogQueries : ICatalogQueries
             IndexType: r["IndexType"].ToString()!,
             IsUnique: Convert.ToBoolean(r["IsUnique"]),
             IsClustered: Convert.ToInt32(r["IsClustered"]) == 1,
-            Columns: r["Columns"].ToString()!
+            Columns: r["Columns"].ToString()!,
+            IncludedColumns: r["IncludedColumns"] as string
         )).ToList();
     }
 

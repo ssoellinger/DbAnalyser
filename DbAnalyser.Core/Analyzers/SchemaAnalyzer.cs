@@ -43,7 +43,8 @@ public class SchemaAnalyzer : IAnalyzer
                     Type: r.IndexType,
                     IsUnique: r.IsUnique,
                     IsClustered: r.IsClustered,
-                    Columns: r.Columns.Split(", ").ToList()
+                    Columns: r.Columns.Split(", ").ToList(),
+                    IncludedColumns: string.IsNullOrEmpty(r.IncludedColumns) ? null : r.IncludedColumns.Split(", ").ToList()
                 )).ToList());
 
         // Group foreign keys by schema.table
