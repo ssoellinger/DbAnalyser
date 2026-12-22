@@ -569,6 +569,7 @@ public class AnalysisSessionService : IAsyncDisposable
                 if (dbResult.UsageAnalysis is not null)
                 {
                     merged.UsageAnalysis.Objects.AddRange(dbResult.UsageAnalysis.Objects);
+                    merged.UsageAnalysis.Notice = dbResult.UsageAnalysis.Notice;
                     merged.UsageAnalysis.ServerStartTime ??= dbResult.UsageAnalysis.ServerStartTime;
                     merged.UsageAnalysis.ServerUptimeDays ??= dbResult.UsageAnalysis.ServerUptimeDays;
                 }

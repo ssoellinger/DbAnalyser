@@ -6,7 +6,7 @@ namespace DbAnalyser.Providers.Oracle;
 public class OracleCatalogQueries : ICatalogQueries
 {
     // Oracle system schemas, plus PUBLIC (owner of public synonyms)
-    private const string SystemSchemas = @"'SYS','SYSTEM','DBSNMP','OUTLN','DIP','ORACLE_OCM','APPQOSSYS',
+    internal const string SystemSchemas = @"'SYS','SYSTEM','DBSNMP','OUTLN','DIP','ORACLE_OCM','APPQOSSYS',
             'WMSYS','XDB','CTXSYS','ANONYMOUS','MDSYS','OLAPSYS','ORDDATA','ORDPLUGINS',
             'ORDSYS','SI_INFORMTN_SCHEMA','LBACSYS','DVSYS','AUDSYS','GSMADMIN_INTERNAL',
             'OJVMSYS','DVF','REMOTE_SCHEDULER_AGENT','DBSFWUSER','GSMCATUSER','GSMUSER',

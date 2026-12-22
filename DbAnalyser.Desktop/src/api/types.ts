@@ -273,6 +273,7 @@ export interface ObjectUsage {
 export interface UsageAnalysis {
   serverStartTime: string | null;
   serverUptimeDays: number | null;
+  notice?: string | null;
   objects: ObjectUsage[];
 }
 

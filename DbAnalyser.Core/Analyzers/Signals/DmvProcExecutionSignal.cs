@@ -21,9 +21,9 @@ public class DmvProcExecutionSignal : IUsageSignal
 
             if (row.ExecutionCount > 0)
             {
-                var lastExecStr = row.LastExecution?.ToString("yyyy-MM-dd HH:mm") ?? "unknown";
+                var lastExecStr = row.LastExecution is { } last ? $", last at {last:yyyy-MM-dd HH:mm}" : "";
                 results.Add(new SignalResult(objectName, "Procedure", 1.0,
-                    $"Executed {row.ExecutionCount:N0} times, last at {lastExecStr}"));
+                    $"Executed {row.ExecutionCount:N0} times{lastExecStr}"));
             }
             else if (uptimeDays >= 30)
             {
@@ -43,9 +43,9 @@ public class DmvProcExecutionSignal : IUsageSignal
 
                 if (row.ExecutionCount > 0)
                 {
-                    var lastExecStr = row.LastExecution?.ToString("yyyy-MM-dd HH:mm") ?? "unknown";
+                    var lastExecStr = row.LastExecution is { } last ? $", last at {last:yyyy-MM-dd HH:mm}" : "";
                     results.Add(new SignalResult(objectName, "Function", 1.0,
-                        $"Executed {row.ExecutionCount:N0} times, last at {lastExecStr}"));
+                        $"Executed {row.ExecutionCount:N0} times{lastExecStr}"));
                 }
                 else if (uptimeDays >= 30)
                 {

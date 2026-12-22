@@ -10,6 +10,10 @@ public interface IPerformanceQueries
     Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct);
 
     // Usage signals
+    /// <summary>
+    /// Says why missing usage does not prove that an object is unused, or null if the statistics are complete.
+    /// </summary>
+    Task<string?> GetUsageNoticeAsync(IDbProvider provider, CancellationToken ct) => Task.FromResult<string?>(null);
     Task<List<TableUsageRow>> GetTableUsageStatsAsync(IDbProvider provider, CancellationToken ct);
     Task<List<ProcUsageRow>> GetProcExecutionStatsAsync(IDbProvider provider, CancellationToken ct);
     Task<List<FuncUsageRow>> GetFunctionExecutionStatsAsync(IDbProvider provider, CancellationToken ct);

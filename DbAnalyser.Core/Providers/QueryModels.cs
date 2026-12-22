@@ -67,7 +67,13 @@ public record MissingIndexRow(
 public record TableUsageRow(
     string SchemaName, string TableName,
     long TotalReads, long TotalWrites,
-    DateTime? LastSeek, DateTime? LastScan, DateTime? LastLookup);
+    DateTime? LastSeek, DateTime? LastScan, DateTime? LastLookup)
+{
+    public string ObjectType { get; init; } = "Table";
+
+    /// <summary>Replaces the default text for providers that count something else than reads and writes since the start.</summary>
+    public string? Evidence { get; init; }
+}
 
 public record ProcUsageRow(
     string SchemaName, string ProcName,

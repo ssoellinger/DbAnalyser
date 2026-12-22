@@ -27,6 +27,8 @@ public class UsageAnalyzer : IAnalyzer
         analysis.ServerStartTime = startTime;
         analysis.ServerUptimeDays = uptimeDays;
 
+        analysis.Notice = await context.PerformanceQueries.GetUsageNoticeAsync(context.Provider, ct);
+
         // Attach early so signals can read uptime
         result.UsageAnalysis = analysis;
 
@@ -61,7 +63,7 @@ public class UsageAnalyzer : IAnalyzer
                 ObjectName = first.ObjectName,
                 ObjectType = first.ObjectType,
                 Score = Math.Round(avgScore, 3),
-                UsageLevel = MapScoreToLevel(avgScore),
+                UsageLevel = MapScoreToLevel(avgScore, canProveUnused: analysis.Notice is null),
                 Evidence = signals.Select(s => s.Evidence).ToList(),
             };
 
@@ -76,13 +78,13 @@ public class UsageAnalyzer : IAnalyzer
         });
     }
 
-    private static UsageLevel MapScoreToLevel(double score)
+    private static UsageLevel MapScoreToLevel(double score, bool canProveUnused)
     {
         return score switch
         {
             >= 0.3 => UsageLevel.Active,
             >= -0.3 => UsageLevel.Low,
-            _ => UsageLevel.Unused,
+            _ => canProveUnused ? UsageLevel.Unused : UsageLevel.Unknown,
         };
     }
 

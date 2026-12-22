@@ -183,6 +183,10 @@ function UsageContent({ usage, refresh, isServerMode }: { usage: import('../../a
         </p>
       )}
 
+      {usage.notice && (
+        <p className="text-sm text-text-secondary bg-bg-card border border-border rounded-lg px-4 py-3">{usage.notice}</p>
+      )}
+
       {/* Summary cards */}
       <div className="flex gap-3 flex-wrap">
         {LEVELS.map((level) => {

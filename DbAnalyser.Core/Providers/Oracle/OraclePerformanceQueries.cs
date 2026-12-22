@@ -82,15 +82,21 @@ public class OraclePerformanceQueries : IPerformanceQueries
     private static async Task<Dictionary<(string Owner, string Name), long>?> TryReadByIndexAsync(
         IDbProvider provider, string sql, CancellationToken ct)
     {
+        var data = await TryQueryAsync(provider, sql, ct);
+        return data?.Rows.Cast<DataRow>().ToDictionary(
+            r => (r["OWNER"].ToString()!, r["INDEX_NAME"].ToString()!),
+            r => r["VALUE"] is DBNull ? 0 : Convert.ToInt64(r["VALUE"]));
+    }
+
+    /// <summary>Returns null if the user may not read the view or it does not exist in this version.</summary>
+    private static async Task<DataTable?> TryQueryAsync(IDbProvider provider, string sql, CancellationToken ct)
+    {
         const int tableOrViewDoesNotExist = 942;
         const int insufficientPrivileges = 1031;
 
         try
         {
-            var data = await provider.ExecuteQueryAsync(sql, ct);
-            return data.Rows.Cast<DataRow>().ToDictionary(
-                r => (r["OWNER"].ToString()!, r["INDEX_NAME"].ToString()!),
-                r => r["VALUE"] is DBNull ? 0 : Convert.ToInt64(r["VALUE"]));
+            return await provider.ExecuteQueryAsync(sql, ct);
         }
         catch (OracleException ex) when (ex.Number is tableOrViewDoesNotExist or insufficientPrivileges)
         {
@@ -104,20 +110,71 @@ public class OraclePerformanceQueries : IPerformanceQueries
         return Task.FromResult(new List<MissingIndexRow>());
     }
 
-    public Task<List<TableUsageRow>> GetTableUsageStatsAsync(IDbProvider provider, CancellationToken ct)
+    public async Task<string?> GetUsageNoticeAsync(IDbProvider provider, CancellationToken ct) =>
+        await TryQueryAsync(provider, "SELECT 1 FROM V$SQLAREA WHERE ROWNUM = 1", ct) is null
+            ? "This user may not read Oracle's statement statistics, so usage is only estimated from names, row counts and dependencies. "
+              + "A database administrator can allow it with GRANT SELECT ANY DICTIONARY."
+            : "Based on the statements Oracle still remembers. It forgets older ones, so an object that does not appear here may still be in use.";
+
+    public async Task<List<TableUsageRow>> GetTableUsageStatsAsync(IDbProvider provider, CancellationToken ct)
     {
-        // Requires Oracle Diagnostic Pack license
-        return Task.FromResult(new List<TableUsageRow>());
+        // Block counts per table (V$SEGMENT_STATISTICS) would also include Oracle's own maintenance,
+        // so this looks at executed statements instead, without those of Oracle and of this application.
+        var data = await TryQueryAsync(provider, $"""
+            SELECT TO_OWNER, TO_NAME, TO_TYPE, SUM(EXECUTIONS) AS EXECUTIONS, MAX(LAST_ACTIVE_TIME) AS LAST_USED
+            FROM (
+                SELECT DISTINCT d.TO_OWNER, d.TO_NAME, d.TO_TYPE, s.SQL_ID, s.EXECUTIONS, s.LAST_ACTIVE_TIME
+                FROM V$OBJECT_DEPENDENCY d
+                JOIN V$SQLAREA s ON s.ADDRESS = d.FROM_ADDRESS AND s.HASH_VALUE = d.FROM_HASH
+                WHERE d.TO_TYPE IN (2, 4) -- table, view
+                  AND s.COMMAND_TYPE IN (2, 3, 6, 7, 189) -- insert, select, update, delete, merge
+                  AND s.EXECUTIONS > 0
+                  AND s.PARSING_SCHEMA_NAME NOT IN ({OracleCatalogQueries.SystemSchemas})
+                  AND (s.MODULE IS NULL OR s.MODULE <> NVL(SYS_CONTEXT('USERENV', 'MODULE'), ' '))
+                  -- sampling queries of the optimizer, which run under the user's name
+                  AND s.SQL_TEXT NOT LIKE '%OPT_DYN_SAMP%' AND s.SQL_TEXT NOT LIKE '%DS_SVC%'
+                  -- statements can outlive the objects they used
+                  AND EXISTS (SELECT 1 FROM ALL_OBJECTS o WHERE o.OWNER = d.TO_OWNER AND o.OBJECT_NAME = d.TO_NAME)
+                  {OracleCatalogQueries.SchemaFilter(provider, "d.TO_OWNER")}
+            )
+            GROUP BY TO_OWNER, TO_NAME, TO_TYPE
+            """, ct);
+
+        return data is null ? [] : data.Rows.Cast<DataRow>().Select(r =>
+        {
+            var executions = Convert.ToInt64(r["EXECUTIONS"]);
+            var lastUsed = r["LAST_USED"] is DBNull ? null : (DateTime?)Convert.ToDateTime(r["LAST_USED"]);
+            return new TableUsageRow(r["TO_OWNER"].ToString()!, r["TO_NAME"].ToString()!, executions, 0, null, lastUsed, null)
+            {
+                ObjectType = Convert.ToInt32(r["TO_TYPE"]) == 4 ? "View" : "Table",
+                Evidence = $"Used by statements that ran {executions:N0} times, last at {lastUsed:yyyy-MM-dd HH:mm}"
+            };
+        }).ToList();
     }
 
-    public Task<List<ProcUsageRow>> GetProcExecutionStatsAsync(IDbProvider provider, CancellationToken ct)
-    {
-        return Task.FromResult(new List<ProcUsageRow>());
-    }
+    public async Task<List<ProcUsageRow>> GetProcExecutionStatsAsync(IDbProvider provider, CancellationToken ct) =>
+        (await GetExecutionsAsync(provider, "'PROCEDURE', 'PACKAGE', 'PACKAGE BODY'", ct))
+            .Select(e => new ProcUsageRow(e.Schema, e.Name, e.Executions, null)).ToList();
 
-    public Task<List<FuncUsageRow>> GetFunctionExecutionStatsAsync(IDbProvider provider, CancellationToken ct)
+    public async Task<List<FuncUsageRow>> GetFunctionExecutionStatsAsync(IDbProvider provider, CancellationToken ct) =>
+        (await GetExecutionsAsync(provider, "'FUNCTION'", ct))
+            .Select(e => new FuncUsageRow(e.Schema, e.Name, e.Executions, null)).ToList();
+
+    // Only objects that ran: zero just means that Oracle does not remember a run
+    private static async Task<List<(string Schema, string Name, long Executions)>> GetExecutionsAsync(
+        IDbProvider provider, string types, CancellationToken ct)
     {
-        return Task.FromResult(new List<FuncUsageRow>());
+        var data = await TryQueryAsync(provider, $"""
+            SELECT c.OWNER, c.NAME, MAX(c.EXECUTIONS) AS EXECUTIONS
+            FROM V$DB_OBJECT_CACHE c
+            WHERE c.TYPE IN ({types}) AND c.EXECUTIONS > 0
+              AND EXISTS (SELECT 1 FROM ALL_OBJECTS o WHERE o.OWNER = c.OWNER AND o.OBJECT_NAME = c.NAME)
+            {OracleCatalogQueries.SchemaFilter(provider, "c.OWNER")}
+            GROUP BY c.OWNER, c.NAME
+            """, ct);
+
+        return data is null ? [] : data.Rows.Cast<DataRow>().Select(r =>
+            (r["OWNER"].ToString()!, r["NAME"].ToString()!, Convert.ToInt64(r["EXECUTIONS"]))).ToList();
     }
 
     public Task<bool> IsQueryStoreEnabledAsync(IDbProvider provider, CancellationToken ct)

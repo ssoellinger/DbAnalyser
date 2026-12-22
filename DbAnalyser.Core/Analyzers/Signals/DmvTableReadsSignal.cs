@@ -18,7 +18,11 @@ public class DmvTableReadsSignal : IUsageSignal
         {
             var objectName = $"{row.SchemaName}.{row.TableName}";
 
-            if (row.TotalReads > 0 && uptimeDays >= 7)
+            if (row.Evidence is not null)
+            {
+                results.Add(new SignalResult(objectName, row.ObjectType, 1.0, row.Evidence));
+            }
+            else if (row.TotalReads > 0 && uptimeDays >= 7)
             {
                 results.Add(new SignalResult(objectName, "Table", 1.0,
                     $"Table has {row.TotalReads:N0} reads and {row.TotalWrites:N0} writes since server start"));
