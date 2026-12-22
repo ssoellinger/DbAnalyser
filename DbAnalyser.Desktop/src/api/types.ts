@@ -152,6 +152,7 @@ export interface UserDefinedTypeInfo {
   isTableType: boolean;
   isNullable: boolean;
   maxLength: number | null;
+  definition?: string | null;
 }
 
 export interface JobInfo {

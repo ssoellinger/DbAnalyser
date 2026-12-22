@@ -124,7 +124,7 @@ public class SchemaAnalyzer : IAnalyzer
         var udtRows = await udtsTask;
         schema.UserDefinedTypes = udtRows.Select(r => new UserDefinedTypeInfo(
             r.SchemaName, r.TypeName, r.BaseType,
-            r.IsTableType, r.IsNullable, r.MaxLength)).ToList();
+            r.IsTableType, r.IsNullable, r.MaxLength, r.Definition)).ToList();
 
         var jobRows = await catalog.GetJobsAsync(provider, provider.DatabaseName, ct);
         schema.Jobs = jobRows.Select(r => new JobInfo(

@@ -310,10 +310,31 @@ public class OracleCatalogQueries : ICatalogQueries
         }).ToList();
     }
 
-    public Task<List<UdtRow>> GetUserDefinedTypesAsync(IDbProvider provider, CancellationToken ct)
+    public async Task<List<UdtRow>> GetUserDefinedTypesAsync(IDbProvider provider, CancellationToken ct)
     {
-        // MVP: return empty — Oracle types are complex (object types, collections, etc.)
-        return Task.FromResult(new List<UdtRow>());
+        var source = await GetProgramUnitsAsync(provider, "'TYPE'", "'TYPE', 'TYPE BODY'", ct);
+        var kinds = await provider.ExecuteQueryAsync($"""
+            SELECT t.OWNER, t.TYPE_NAME, t.TYPECODE, c.COLL_TYPE, c.UPPER_BOUND, c.LENGTH,
+                CASE WHEN c.ELEM_TYPE_OWNER IS NOT NULL THEN c.ELEM_TYPE_OWNER || '.' END || c.ELEM_TYPE_NAME AS ELEMENT
+            FROM ALL_TYPES t
+            LEFT JOIN ALL_COLL_TYPES c ON c.OWNER = t.OWNER AND c.TYPE_NAME = t.TYPE_NAME
+            WHERE t.TYPE_NAME NOT LIKE 'SYS\_PLSQL\_%' ESCAPE '\' AND t.TYPE_NAME NOT LIKE 'SYSTP%' -- created by Oracle
+            {SchemaFilter(provider, "t.OWNER")}
+            ORDER BY t.OWNER, t.TYPE_NAME
+            """, ct);
+
+        return kinds.Rows.Cast<DataRow>().Select(r =>
+        {
+            var schema = r["OWNER"].ToString()!;
+            var name = r["TYPE_NAME"].ToString()!;
+            var isTable = r["COLL_TYPE"].ToString() == "TABLE";
+            var baseType = r["COLL_TYPE"] is DBNull
+                ? r["TYPECODE"].ToString()!.ToLowerInvariant()
+                : isTable ? $"table of {r["ELEMENT"]}" : $"varray({r["UPPER_BOUND"]}) of {r["ELEMENT"]}";
+            return new UdtRow(schema, name, baseType, isTable, IsNullable: true,
+                MaxLength: r["LENGTH"] is DBNull ? null : Convert.ToInt32(r["LENGTH"]),
+                Definition: source.FirstOrDefault(s => s.Schema == schema && s.Name == name).Definition);
+        }).ToList();
     }
 
     public Task<List<JobRow>> GetJobsAsync(IDbProvider provider, string databaseName, CancellationToken ct)

@@ -6,7 +6,8 @@ public record UserDefinedTypeInfo(
     string BaseType,
     bool IsTableType,
     bool IsNullable,
-    int? MaxLength)
+    int? MaxLength,
+    string? Definition = null)
 {
     public string? DatabaseName { get; init; }
     public string FullName => DatabaseName is not null

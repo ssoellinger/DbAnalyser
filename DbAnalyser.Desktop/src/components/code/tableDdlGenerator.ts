@@ -101,6 +101,7 @@ export function generateSequenceDdl(seq: SequenceInfo): string {
 }
 
 export function generateUdtDdl(udt: UserDefinedTypeInfo): string {
+  if (udt.definition) return udt.definition;
   if (udt.isTableType) {
     return `-- Table Type: ${udt.fullName}\nCREATE TYPE [${udt.schemaName}].[${udt.typeName}] AS TABLE (\n    -- columns defined in system catalog\n);`;
   }

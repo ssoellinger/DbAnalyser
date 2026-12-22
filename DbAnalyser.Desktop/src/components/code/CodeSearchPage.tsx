@@ -166,6 +166,9 @@ function CodeSearchContent() {
     for (const t of schema.triggers) {
       items.push({ objectType: 'Trigger', fullName: t.fullName, label: t.triggerName, definition: t.definition ?? '', databaseName: t.databaseName });
     }
+    for (const u of schema.userDefinedTypes) {
+      if (u.definition) items.push({ objectType: 'Type', fullName: u.fullName, label: u.typeName, definition: u.definition, databaseName: u.databaseName });
+    }
     for (const j of schema.jobs) {
       items.push({ objectType: 'Job', fullName: j.jobName, label: j.jobName, definition: generateJobDdl(j) });
     }

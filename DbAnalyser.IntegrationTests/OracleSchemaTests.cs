@@ -36,6 +36,24 @@ public class OracleSchemaTests : OracleTestBase
     }
 
     [OracleFact]
+    public async Task Types_AreListedWithSource()
+    {
+        await ExecuteAsync($"CREATE TYPE {Prefix}_O AS OBJECT (STREET VARCHAR2(50), MEMBER FUNCTION SHORT RETURN VARCHAR2)");
+        await ExecuteAsync($"CREATE TYPE BODY {Prefix}_O AS MEMBER FUNCTION SHORT RETURN VARCHAR2 IS BEGIN RETURN STREET; END; END;");
+        await ExecuteAsync($"CREATE TYPE {Prefix}_L AS TABLE OF {Prefix}_O");
+        await ExecuteAsync($"CREATE TYPE {Prefix}_A AS VARRAY(5) OF VARCHAR2(10)");
+
+        var types = (await AnalyzeAsync(new SchemaAnalyzer())).Schema!.UserDefinedTypes
+            .Where(t => t.TypeName.StartsWith(Prefix)).ToDictionary(t => t.TypeName[^1]);
+
+        Assert.Equal("object", types['O'].BaseType);
+        Assert.Contains("STREET VARCHAR2(50)", types['O'].Definition);
+        Assert.Contains("RETURN STREET", types['O'].Definition);
+        Assert.Equal(($"table of {Owner}.{Prefix}_O", true), (types['L'].BaseType, types['L'].IsTableType));
+        Assert.Equal(("varray(5) of VARCHAR2", 10), (types['A'].BaseType, types['A'].MaxLength));
+    }
+
+    [OracleFact]
     public async Task Columns_ShowIdentityAndComputed()
     {
         var schema = (await AnalyzeAsync(new SchemaAnalyzer())).Schema!;

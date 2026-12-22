@@ -41,7 +41,7 @@ public record SequenceRow(
 
 public record UdtRow(
     string SchemaName, string TypeName, string BaseType,
-    bool IsTableType, bool IsNullable, int? MaxLength);
+    bool IsTableType, bool IsNullable, int? MaxLength, string? Definition = null);
 
 public record JobRow(
     string JobName, string Description, bool IsEnabled,
