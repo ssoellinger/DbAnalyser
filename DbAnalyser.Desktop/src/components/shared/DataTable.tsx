@@ -1,17 +1,15 @@
 import { useState, useCallback, useRef, useMemo } from 'react';
 import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getFilteredRowModel,
+  useTable,
   flexRender,
-  type ColumnDef,
+  type RowData,
   type SortingState,
   type Row,
 } from '@tanstack/react-table';
+import { features, type ColumnDef } from './tableFeatures';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
-interface DataTableProps<T> {
+interface DataTableProps<T extends RowData> {
   data: T[];
   columns: ColumnDef<T, any>[];
   pageSize?: number;
@@ -24,7 +22,7 @@ interface DataTableProps<T> {
 const ROW_HEIGHT = 33;
 const PAGE_SIZE_OPTIONS = [50, 100, 200, 1000];
 
-export function DataTable<T>({
+export function DataTable<T extends RowData>({
   data,
   columns,
   pageSize: defaultPageSize = 200,
@@ -45,15 +43,13 @@ export function DataTable<T>({
     onFilterChange?.(value);
   }, [onFilterChange]);
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data,
     columns,
     state: { sorting, globalFilter },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     ...(enableColumnResizing ? { columnResizeMode: 'onChange' as const, enableColumnResizing: true } : {}),
   });
 
@@ -62,7 +58,7 @@ export function DataTable<T>({
   // Paginate: slice rows for current page
   const pageCount = Math.ceil(allRows.length / pageSize);
   const safePageIndex = Math.min(pageIndex, Math.max(0, pageCount - 1));
-  const pageRows = useMemo<Row<T>[]>(
+  const pageRows = useMemo<Row<typeof features, T>[]>(
     () => allRows.slice(safePageIndex * pageSize, (safePageIndex + 1) * pageSize),
     [allRows, safePageIndex, pageSize],
   );

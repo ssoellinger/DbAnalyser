@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAnalyzer } from '../../hooks/useAnalyzer';
 import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import type { ObjectUsage, UsageLevel } from '../../api/types';
 
 const LEVEL_CONFIG: Record<UsageLevel, { color: string; icon: string; label: string }> = {

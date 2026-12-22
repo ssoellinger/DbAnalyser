@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAnalyzer } from '../../hooks/useAnalyzer';
 import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import type { IndexRecommendation, IndexInventoryItem } from '../../api/types';
 
 type Severity = 'error' | 'warning' | 'info';

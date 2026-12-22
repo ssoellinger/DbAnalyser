@@ -4,7 +4,7 @@ import { useAnalyzer } from '../../hooks/useAnalyzer';
 import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
 import { OpenInCodeButton } from '../code/OpenInCodeButton';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import type { QualityIssue, IssueSeverity } from '../../api/types';
 
 const SEVERITY_CONFIG: Record<IssueSeverity, { color: string; icon: string; label: string }> = {

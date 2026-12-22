@@ -6,15 +6,12 @@ import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
 import { OpenInCodeButton } from '../code/OpenInCodeButton';
 import { TableDetail } from './TableDetail';
 import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
+  useTable,
   flexRender,
-  type ColumnDef,
+  type RowData,
   type SortingState,
 } from '@tanstack/react-table';
+import { paginatedFeatures, type ColumnDef } from '../shared/tableFeatures';
 import type { DatabaseSchema, TableInfo, ViewInfo, ColumnInfo, StoredProcedureInfo, FunctionInfo, TriggerInfo } from '../../api/types';
 
 type TabKey = 'tables' | 'views' | 'procedures' | 'functions' | 'triggers' | 'synonyms' | 'sequences' | 'types' | 'jobs';
@@ -541,7 +538,7 @@ function SchemaTabContent({
 
 /* ── DataTable wrapper with expandable SQL definition rows ─────────────── */
 
-function ExpandableDataTable<T>({
+function ExpandableDataTable<T extends RowData>({
   data,
   columns,
   expandedDef,
@@ -559,17 +556,14 @@ function ExpandableDataTable<T>({
   const [globalFilter, setGlobalFilter] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  const table = useReactTable({
+  const table = useTable({
+    features: paginatedFeatures,
     data,
     columns,
     state: { sorting, globalFilter },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize: 25 } },
+    initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
   });
 
   return (
@@ -629,7 +623,7 @@ function ExpandableDataTable<T>({
               Prev
             </button>
             <span>
-              Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount()}
+              Page {table.state.pagination.pageIndex + 1} of {table.getPageCount()}
             </span>
             <button
               onClick={() => table.nextPage()}

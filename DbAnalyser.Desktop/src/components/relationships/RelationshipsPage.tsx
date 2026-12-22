@@ -3,7 +3,7 @@ import { useStore } from '../../hooks/useStore';
 import { useAnalyzer } from '../../hooks/useAnalyzer';
 import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import type { ForeignKeyInfo, ObjectDependency, ImplicitRelationship } from '../../api/types';
 
 type TabKey = 'fks' | 'dependencies' | 'implicit';

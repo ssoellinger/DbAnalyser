@@ -3,7 +3,7 @@ import { useStore } from '../../hooks/useStore';
 import { OBJECT_TYPE_COLORS } from '../../api/types';
 import { DataTable } from './DataTable';
 import { OpenInCodeButton } from '../code/OpenInCodeButton';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from './tableFeatures';
 import type { ColumnInfo, IndexInfo, ForeignKeyInfo, TableInfo, ViewInfo } from '../../api/types';
 import { formatColumnType } from './formatColumnType';
 

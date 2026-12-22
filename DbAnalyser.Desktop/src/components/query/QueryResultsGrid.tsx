@@ -1,5 +1,5 @@
 import { useMemo, useCallback, useState, type ReactNode } from 'react';
-import { type ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import { DataTable } from '../shared/DataTable';
 import type { QueryResultSet } from '../../api/types';
 

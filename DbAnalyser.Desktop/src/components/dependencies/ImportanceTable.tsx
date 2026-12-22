@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { DataTable } from '../shared/DataTable';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import type { TableDependency } from '../../api/types';
 
 export function ImportanceTable({ dependencies }: { dependencies: TableDependency[] }) {

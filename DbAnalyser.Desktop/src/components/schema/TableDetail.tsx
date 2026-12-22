@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { DataTable } from '../shared/DataTable';
 import { OpenInCodeButton } from '../code/OpenInCodeButton';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '../shared/tableFeatures';
 import type { TableInfo, ColumnInfo, IndexInfo, ForeignKeyInfo } from '../../api/types';
 import { formatColumnType } from '../shared/formatColumnType';
 
