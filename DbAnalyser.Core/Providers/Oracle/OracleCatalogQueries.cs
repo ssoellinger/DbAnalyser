@@ -34,11 +34,11 @@ public class OracleCatalogQueries : ICatalogQueries
                 t.DATA_SCALE AS Scale,
                 CASE WHEN t.NULLABLE = 'Y' THEN 1 ELSE 0 END AS IsNullable,
                 CASE WHEN pk.COLUMN_NAME IS NOT NULL THEN 1 ELSE 0 END AS IsPrimaryKey,
-                0 AS IsIdentity,
-                0 AS IsComputed,
+                CASE WHEN t.IDENTITY_COLUMN = 'YES' THEN 1 ELSE 0 END AS IsIdentity,
+                CASE WHEN t.VIRTUAL_COLUMN = 'YES' THEN 1 ELSE 0 END AS IsComputed,
                 t.DATA_DEFAULT AS DefaultValue,
                 t.COLUMN_ID AS OrdinalPosition
-            FROM ALL_TAB_COLUMNS t
+            FROM ALL_TAB_COLS t
             JOIN ALL_OBJECTS ao ON t.OWNER = ao.OWNER AND t.TABLE_NAME = ao.OBJECT_NAME AND ao.OBJECT_TYPE IN ('TABLE', 'VIEW')
             LEFT JOIN (
                 SELECT ac.OWNER, ac.TABLE_NAME, acc.COLUMN_NAME
@@ -46,7 +46,7 @@ public class OracleCatalogQueries : ICatalogQueries
                 JOIN ALL_CONS_COLUMNS acc ON ac.CONSTRAINT_NAME = acc.CONSTRAINT_NAME AND ac.OWNER = acc.OWNER
                 WHERE ac.CONSTRAINT_TYPE = 'P'
             ) pk ON t.OWNER = pk.OWNER AND t.TABLE_NAME = pk.TABLE_NAME AND t.COLUMN_NAME = pk.COLUMN_NAME
-            WHERE 1=1
+            WHERE t.HIDDEN_COLUMN = 'NO'
             {SchemaFilter(provider, "t.OWNER")}
             ORDER BY t.OWNER, t.TABLE_NAME, t.COLUMN_ID
             """, ct);
@@ -269,7 +269,7 @@ public class OracleCatalogQueries : ICatalogQueries
                 s.MAX_VALUE AS MaxValue,
                 CASE WHEN s.CYCLE_FLAG = 'Y' THEN 1 ELSE 0 END AS IsCycling
             FROM ALL_SEQUENCES s
-            WHERE 1=1
+            WHERE s.SEQUENCE_NAME NOT LIKE 'ISEQ$$%' -- created by Oracle for identity columns
             {SchemaFilter(provider, "s.SEQUENCE_OWNER")}
             ORDER BY s.SEQUENCE_OWNER, s.SEQUENCE_NAME
             """, ct);
