@@ -60,9 +60,10 @@ public record ObjectDependencyRow(
 // ── Performance (IPerformanceQueries) ─────────────────────────────────
 
 public record MissingIndexRow(
-    string SchemaName, string TableName, double ImpactScore,
+    string SchemaName, string TableName, double? ImpactScore,
     string? EqualityColumns, string? InequalityColumns, string? IncludeColumns,
-    long? UserSeeks, long? UserScans);
+    long? UserSeeks, long? UserScans,
+    string? Description = null, string? CreateStatement = null);
 
 public record TableUsageRow(
     string SchemaName, string TableName,

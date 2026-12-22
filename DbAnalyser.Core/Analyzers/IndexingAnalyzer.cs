@@ -60,24 +60,28 @@ public class IndexingAnalyzer : IAnalyzer
             var severity = impact switch
             {
                 > 10000 => "error",
-                > 1000 => "warning",
+                > 1000 or null => "warning", // null: not measured
                 _ => "info"
             };
 
             var indexCols = string.Join(", ", new[] { row.EqualityColumns, row.InequalityColumns }
                 .Where(c => !string.IsNullOrWhiteSpace(c)));
-            var createSql = $"CREATE NONCLUSTERED INDEX [IX_{row.TableName}_{Guid.NewGuid().ToString("N")[..6]}] ON [{row.SchemaName}].[{row.TableName}] ({indexCols})";
-            if (!string.IsNullOrWhiteSpace(row.IncludeColumns))
-                createSql += $" INCLUDE ({row.IncludeColumns})";
+            var createSql = row.CreateStatement;
+            if (createSql is null)
+            {
+                createSql = $"CREATE NONCLUSTERED INDEX [IX_{row.TableName}_{Guid.NewGuid().ToString("N")[..6]}] ON [{row.SchemaName}].[{row.TableName}] ({indexCols})";
+                if (!string.IsNullOrWhiteSpace(row.IncludeColumns))
+                    createSql += $" INCLUDE ({row.IncludeColumns})";
+            }
 
             recommendations.Add(new IndexRecommendation(
                 Category: "Missing",
                 Severity: severity,
                 SchemaName: row.SchemaName,
                 TableName: row.TableName,
-                Description: $"Missing index on [{row.SchemaName}].[{row.TableName}] — equality: [{row.EqualityColumns ?? "none"}], inequality: [{row.InequalityColumns ?? "none"}]",
+                Description: row.Description ?? $"Missing index on [{row.SchemaName}].[{row.TableName}] — equality: [{row.EqualityColumns ?? "none"}], inequality: [{row.InequalityColumns ?? "none"}]",
                 Recommendation: createSql,
-                ImpactScore: Math.Round(impact, 2),
+                ImpactScore: impact is null ? null : Math.Round(impact.Value, 2),
                 EqualityColumns: row.EqualityColumns,
                 InequalityColumns: row.InequalityColumns,
                 IncludeColumns: row.IncludeColumns,

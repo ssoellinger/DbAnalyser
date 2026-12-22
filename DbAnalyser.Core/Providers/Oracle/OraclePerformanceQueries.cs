@@ -1,4 +1,6 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using DbAnalyser.Models.Indexing;
 using Oracle.ManagedDataAccess.Client;
 
@@ -103,10 +105,72 @@ public class OraclePerformanceQueries : IPerformanceQueries
         }
     }
 
-    public Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct)
+    /// <summary>
+    /// Finds foreign keys without an index. Oracle's own advisor needs a paid licence, so nothing else is suggested.
+    /// </summary>
+    public async Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct)
     {
-        // Oracle doesn't have a built-in missing index advisor like SQL Server
-        return Task.FromResult(new List<MissingIndexRow>());
+        var keyRows = await provider.ExecuteQueryAsync($"""
+            SELECT c.OWNER, c.TABLE_NAME, c.CONSTRAINT_NAME, cc.COLUMN_NAME, p.OWNER || '.' || p.TABLE_NAME AS PARENT
+            FROM ALL_CONSTRAINTS c
+            JOIN ALL_CONS_COLUMNS cc ON cc.OWNER = c.OWNER AND cc.CONSTRAINT_NAME = c.CONSTRAINT_NAME
+            LEFT JOIN ALL_CONSTRAINTS p ON p.OWNER = c.R_OWNER AND p.CONSTRAINT_NAME = c.R_CONSTRAINT_NAME
+            WHERE c.CONSTRAINT_TYPE = 'R'
+            {OracleCatalogQueries.SchemaFilter(provider, "c.OWNER")}
+            ORDER BY c.OWNER, c.TABLE_NAME, c.CONSTRAINT_NAME, cc.POSITION
+            """, ct);
+        var indexRows = await provider.ExecuteQueryAsync($"""
+            SELECT TABLE_OWNER, TABLE_NAME, INDEX_OWNER, INDEX_NAME, COLUMN_NAME
+            FROM ALL_IND_COLUMNS
+            WHERE 1=1
+            {OracleCatalogQueries.SchemaFilter(provider, "TABLE_OWNER")}
+            ORDER BY INDEX_OWNER, INDEX_NAME, COLUMN_POSITION
+            """, ct);
+
+        static string Text(DataRow row, string column) => row[column].ToString()!;
+        var indexes = indexRows.Rows.Cast<DataRow>()
+            .GroupBy(r => (Owner: Text(r, "INDEX_OWNER"), Name: Text(r, "INDEX_NAME")))
+            .ToLookup(
+                g => (Text(g.First(), "TABLE_OWNER"), Text(g.First(), "TABLE_NAME")),
+                g => g.Select(r => Text(r, "COLUMN_NAME")).ToList());
+
+        var missing = new List<MissingIndexRow>();
+        foreach (var key in keyRows.Rows.Cast<DataRow>()
+            .GroupBy(r => (Owner: Text(r, "OWNER"), Table: Text(r, "TABLE_NAME"), Name: Text(r, "CONSTRAINT_NAME"))))
+        {
+            var (owner, table, name) = key.Key;
+            var columns = key.Select(r => Text(r, "COLUMN_NAME")).ToList();
+
+            // The columns of the key must come first in the index, in any order
+            if (indexes[(owner, table)].Any(index => columns.ToHashSet().SetEquals(index.Take(columns.Count))))
+                continue;
+
+            var columnList = string.Join(", ", columns);
+            // Two foreign keys on the same columns need only one index
+            if (missing.Any(m => m.SchemaName == owner && m.TableName == table && m.EqualityColumns == columnList))
+                continue;
+
+            var parent = Text(key.First(), "PARENT");
+            missing.Add(new MissingIndexRow(owner, table, ImpactScore: null, columnList, null, null, null, null,
+                Description: $"Foreign key {name} ({columnList}) has no index. "
+                    + $"Joins to {(parent == "." ? "the referenced table" : parent)} are slower, "
+                    + $"and deleting or changing keys there can lock {owner}.{table}.",
+                CreateStatement: $"CREATE INDEX \"{owner}\".\"{IndexNameFor(table, columns)}\" ON \"{owner}\".\"{table}\" "
+                    + $"({string.Join(", ", columns.Select(c => $"\"{c}\""))})"));
+        }
+        return missing;
+    }
+
+    /// <summary>A readable name within the 30 characters that Oracle 12.1 allows.</summary>
+    private static string IndexNameFor(string table, List<string> columns)
+    {
+        const int maxLength = 30;
+        var name = $"IX_{table}_{string.Join("_", columns)}".Replace(' ', '_');
+        if (name.Length <= maxLength) return name;
+
+        // Shortened names could be equal, so part of a hash of the full one keeps them apart
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name)))[..6];
+        return $"{name[..(maxLength - 7)]}_{hash}";
     }
 
     public async Task<string?> GetUsageNoticeAsync(IDbProvider provider, CancellationToken ct) =>
