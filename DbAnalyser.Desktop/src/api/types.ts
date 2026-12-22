@@ -68,6 +68,8 @@ export interface IndexInfo {
   isClustered: boolean;
   columns: string[];
   includedColumns?: string[] | null;
+  /** Condition of an index on only some of the rows. */
+  filter?: string | null;
 }
 
 export interface ForeignKeyInfo {

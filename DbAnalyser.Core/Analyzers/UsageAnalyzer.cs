@@ -42,15 +42,15 @@ public class UsageAnalyzer : IAnalyzer
                 var signalResults = await signal.EvaluateAsync(context, result, ct);
                 allSignals.AddRange(signalResults);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
-                // Individual signal failure shouldn't break the analysis
+                // One missing signal doesn't break the analysis, but without it nothing can be called unused
+                analysis.Notice ??= $"Some usage statistics could not be read ({signal.Name}), so usage is only estimated.";
             }
         }
 
         // Group by object and compute scores
-        var grouped = allSignals.GroupBy(s => $"{s.ObjectName}|{s.ObjectType}",
-            StringComparer.OrdinalIgnoreCase);
+        var grouped = allSignals.GroupBy(s => $"{s.ObjectName}|{s.ObjectType}", StringComparer.OrdinalIgnoreCase);
 
         foreach (var group in grouped)
         {
@@ -63,7 +63,7 @@ public class UsageAnalyzer : IAnalyzer
                 ObjectName = first.ObjectName,
                 ObjectType = first.ObjectType,
                 Score = Math.Round(avgScore, 3),
-                UsageLevel = MapScoreToLevel(avgScore, canProveUnused: analysis.Notice is null),
+                UsageLevel = MapScoreToLevel(avgScore, canProveUnused: analysis.Notice is null && signals.Any(s => s.IsMeasured)),
                 Evidence = signals.Select(s => s.Evidence).ToList(),
             };
 

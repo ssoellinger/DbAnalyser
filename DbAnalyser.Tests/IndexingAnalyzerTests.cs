@@ -38,4 +38,34 @@ public class IndexingAnalyzerTests
 
         Assert.Equal(expected, result.IndexRecommendations!.SingleOrDefault()?.IndexName);
     }
+
+    [Theory]
+    [InlineData("sqlserver", 60, "DROP INDEX [I] ON [S].[T]")]
+    [InlineData("sqlserver", 3, "Use is only counted for 3 days")]
+    [InlineData("postgresql", 3, "DROP INDEX \"S\".\"I\"")]
+    public async Task AnalyzeAsync_SuggestsDroppingUnusedIndexes_OnlyAfterAWhile(string provider, int days, string expected)
+    {
+        var performance = Substitute.For<IPerformanceQueries>();
+        performance.GetIndexInventoryAsync(default!, default).ReturnsForAnyArgs(
+            [new Models.Indexing.IndexInventoryItem("S", "T", "I", "NONCLUSTERED", false, false, "A", 0, 0, 0, 5, 8)]);
+        performance.GetMissingIndexesAsync(default!, default).ReturnsForAnyArgs([]);
+        var server = Substitute.For<IServerQueries>();
+        server.GetServerUptimeAsync(default!, default).ReturnsForAnyArgs((DateTime.UtcNow.AddDays(-days), days));
+        // An index on some of the rows does not replace one on all of them
+        var table = new TableInfo("S", "T", [], [
+            new IndexInfo("I", "NONCLUSTERED", false, false, ["A"]),
+            new IndexInfo("Filtered", "NONCLUSTERED", false, false, ["A", "B"], Filter: "([B]>(0))")], []);
+        var result = new AnalysisResult { Schema = new DatabaseSchema { Tables = [table] } };
+
+        await new IndexingAnalyzer().AnalyzeAsync(new AnalysisContext
+        {
+            Provider = Substitute.For<IDbProvider>(),
+            CatalogQueries = Substitute.For<ICatalogQueries>(),
+            PerformanceQueries = performance,
+            ServerQueries = server,
+            ProviderType = provider
+        }, result);
+
+        Assert.StartsWith(expected, Assert.Single(result.IndexRecommendations!).Recommendation);
+    }
 }

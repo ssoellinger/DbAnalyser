@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DbAnalyser.Core\DbAnalyser.Core.csproj" />
+    <ProjectReference Include="..\DbAnalyser.Mcp\DbAnalyser.Mcp.csproj" />
   </ItemGroup>
 
 </Project>

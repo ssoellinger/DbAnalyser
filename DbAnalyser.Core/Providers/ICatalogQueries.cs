@@ -27,6 +27,12 @@ public interface ICatalogQueries
     // Relationships
     Task<List<ObjectDependencyRow>> GetObjectDependenciesAsync(IDbProvider provider, CancellationToken ct);
 
+    /// <summary>
+    /// Rows per table as the database remembers them, without reading the tables. They may be outdated,
+    /// and tables whose number is not known are missing.
+    /// </summary>
+    Task<List<RowCountRow>> GetRowCountsAsync(IDbProvider provider, CancellationToken ct);
+
     // Profiling
     /// <summary>What can be measured for a column of this type, as named by <see cref="GetAllColumnsAsync"/>.</summary>
     ColumnProfileLevel GetProfileLevel(string dataType);

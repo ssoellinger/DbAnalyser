@@ -156,29 +156,6 @@ public class AnalysisSessionService : IAsyncDisposable
         return singleResult;
     }
 
-    // Dependency graph: analyzer → what it requires to have run first
-    private static readonly Dictionary<string, string[]> AnalyzerDependencies = new()
-    {
-        ["schema"] = [],
-        ["profiling"] = ["schema"],
-        ["relationships"] = ["schema"],
-        ["quality"] = ["schema", "relationships"],
-        ["usage"] = ["schema", "profiling", "relationships"],
-        ["indexing"] = ["schema"],
-    };
-
-    // Which result sections each analyzer populates
-    private static bool HasAnalyzerRun(string analyzer, AnalysisResult result) => analyzer switch
-    {
-        "schema" => result.Schema is not null,
-        "profiling" => result.Profiles is not null,
-        "relationships" => result.Relationships is not null,
-        "quality" => result.QualityIssues is not null,
-        "usage" => result.UsageAnalysis is not null,
-        "indexing" => result.IndexRecommendations is not null,
-        _ => false
-    };
-
     // Which downstream analyzers depend on a given analyzer
     private static readonly Dictionary<string, string[]> AnalyzerDependents = new()
     {
@@ -216,7 +193,7 @@ public class AnalysisSessionService : IAsyncDisposable
 
         session.LastActivityUtc = DateTime.UtcNow;
         analyzerName = analyzerName.ToLowerInvariant();
-        if (!AnalyzerDependencies.ContainsKey(analyzerName))
+        if (!AnalyzerDependencies.IsKnown(analyzerName))
             throw new ArgumentException($"Unknown analyzer: '{analyzerName}'");
 
         await session.Lock.WaitAsync(ct);
@@ -250,8 +227,7 @@ public class AnalysisSessionService : IAsyncDisposable
                     };
 
                     // Resolve dependencies and run
-                    var toRunDb = new List<string>();
-                    ResolveAllDependencies(analyzerName, toRunDb);
+                    var toRunDb = AnalyzerDependencies.Resolve(analyzerName);
 
                     var dbAnalyzers = _serviceProvider.GetServices<IAnalyzer>().ToList();
                     for (var i = 0; i < toRunDb.Count; i++)
@@ -307,15 +283,14 @@ public class AnalysisSessionService : IAsyncDisposable
                 }
 
                 // Full server-mode: delegate to ServerAnalysisOrchestrator (all databases)
-                if (force || session.LastResult is null || !HasAnalyzerRun(analyzerName, session.LastResult))
+                if (force || session.LastResult is null || !AnalyzerDependencies.HasRun(analyzerName, session.LastResult))
                 {
                     var orchLogger = _serviceProvider.GetRequiredService<ILogger<ServerAnalysisOrchestrator>>();
                     var orchestrator = new ServerAnalysisOrchestrator(
                         _serviceProvider.GetServices<IAnalyzer>(), session.Bundle, orchLogger);
 
                     // Resolve which analyzers to run (requested + dependencies)
-                    var toRun = new List<string>();
-                    ResolveAllDependencies(analyzerName, toRun);
+                    var toRun = AnalyzerDependencies.Resolve(analyzerName);
 
                     var orchestratorResult = await orchestrator.RunAsync(
                         session.ConnectionString,
@@ -352,8 +327,7 @@ public class AnalysisSessionService : IAsyncDisposable
             }
 
             // Resolve full list: dependencies first, then the requested analyzer
-            var toRunSingle = new List<string>();
-            ResolveDependencies(analyzerName, result, toRunSingle);
+            var toRunSingle = AnalyzerDependencies.ResolveMissing(analyzerName, result);
 
             if (toRunSingle.Count == 0)
                 return result; // Already loaded, nothing to do
@@ -389,32 +363,6 @@ public class AnalysisSessionService : IAsyncDisposable
         {
             session.Lock.Release();
         }
-    }
-
-    /// <summary>Resolve analyzer + all its dependencies (no result check — for server mode full re-run).</summary>
-    private static void ResolveAllDependencies(string analyzer, List<string> toRun)
-    {
-        foreach (var dep in AnalyzerDependencies[analyzer])
-        {
-            if (!toRun.Contains(dep))
-                ResolveAllDependencies(dep, toRun);
-        }
-        if (!toRun.Contains(analyzer))
-            toRun.Add(analyzer);
-    }
-
-    private static void ResolveDependencies(string analyzer, AnalysisResult result, List<string> toRun)
-    {
-        // Recursively resolve dependencies first
-        foreach (var dep in AnalyzerDependencies[analyzer])
-        {
-            if (!HasAnalyzerRun(dep, result) && !toRun.Contains(dep))
-                ResolveDependencies(dep, result, toRun);
-        }
-
-        // Then add this analyzer if not already loaded
-        if (!HasAnalyzerRun(analyzer, result) && !toRun.Contains(analyzer))
-            toRun.Add(analyzer);
     }
 
     public AnalysisResult? GetResult(string sessionId)

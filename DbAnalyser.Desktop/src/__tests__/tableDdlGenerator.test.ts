@@ -101,10 +101,10 @@ describe('generateTableDdl', () => {
     const ddl = generateTableDdl(table(
       [id('int'), col('W', 'int', { isComputed: true, defaultValue: '([Id]*(2))' }),
         col('P', 'int', { isComputed: true, isNullable: false, defaultValue: '([Id]*(3)) PERSISTED' })],
-      { indexes: [{ ...index('IX', ['W']), includedColumns: ['P', 'Id'] }] },
+      { indexes: [{ ...index('IX', ['W']), includedColumns: ['P', 'Id'], filter: '([P]>(0))' }] },
     ), 'sqlserver');
     expect(ddl).toContain('    [W] AS ([Id]*(2)),\n    [P] AS ([Id]*(3)) PERSISTED NOT NULL,');
-    expect(ddl).toContain('ON [S].[T] ([W]) INCLUDE ([P], [Id]);');
+    expect(ddl).toContain('ON [S].[T] ([W]) INCLUDE ([P], [Id]) WHERE ([P]>(0));');
   });
 
   it('keeps a primary key without clustered index', () => {

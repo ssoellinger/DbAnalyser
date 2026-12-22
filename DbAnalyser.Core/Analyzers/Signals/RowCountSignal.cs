@@ -7,27 +7,15 @@ public class RowCountSignal : IUsageSignal
 {
     public string Name => "Row Count";
 
-    public Task<List<SignalResult>> EvaluateAsync(AnalysisContext context, AnalysisResult result, CancellationToken ct)
+    public async Task<List<SignalResult>> EvaluateAsync(AnalysisContext context, AnalysisResult result, CancellationToken ct)
     {
-        var results = new List<SignalResult>();
+        // Counting here would read every table, and the database would count that as use
+        var counts = result.Profiles?.Select(p => (Name: p.FullName, p.RowCount))
+            ?? (await context.CatalogQueries.GetRowCountsAsync(context.Provider, ct))
+                .Select(r => (Name: $"{r.SchemaName}.{r.TableName}", r.RowCount));
 
-        if (result.Profiles is null)
-            return Task.FromResult(results);
-
-        foreach (var profile in result.Profiles)
-        {
-            if (profile.RowCount == 0)
-            {
-                results.Add(new SignalResult(profile.FullName, "Table", -0.3,
-                    "Table has 0 rows"));
-            }
-            else
-            {
-                results.Add(new SignalResult(profile.FullName, "Table", 0.2,
-                    $"Table has {profile.RowCount:N0} rows"));
-            }
-        }
-
-        return Task.FromResult(results);
+        return counts.Select(c => c.RowCount == 0
+            ? new SignalResult(c.Name, "Table", -0.3, "Table has 0 rows")
+            : new SignalResult(c.Name, "Table", 0.2, $"Table has {c.RowCount:N0} rows")).ToList();
     }
 }

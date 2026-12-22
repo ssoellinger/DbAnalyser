@@ -13,7 +13,7 @@ public record ColumnRow(
 
 public record IndexRow(
     string SchemaName, string TableName, string IndexName, string IndexType,
-    bool IsUnique, bool IsClustered, string Columns, string? IncludedColumns = null);
+    bool IsUnique, bool IsClustered, string Columns, string? IncludedColumns = null, string? Filter = null);
 
 public record ForeignKeyRow(
     string FkName, string FromSchema, string FromTable, string FromColumn,
@@ -52,6 +52,8 @@ public record JobStepRow(
     string? DatabaseName, string Command);
 
 // ── Relationships (ICatalogQueries) ───────────────────────────────────
+
+public record RowCountRow(string SchemaName, string TableName, long RowCount);
 
 public record ObjectDependencyRow(
     string FromSchema, string FromName, string FromType,

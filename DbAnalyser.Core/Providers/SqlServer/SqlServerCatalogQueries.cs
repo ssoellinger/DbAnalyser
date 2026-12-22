@@ -83,7 +83,8 @@ public class SqlServerCatalogQueries : ICatalogQueries
                            JOIN sys.columns c2 ON ic2.object_id = c2.object_id AND ic2.column_id = c2.column_id
                            WHERE ic2.object_id = i.object_id AND ic2.index_id = i.index_id AND ic2.is_included_column = 1
                            ORDER BY ic2.index_column_id
-                           FOR XML PATH('')), 1, 2, '') END AS IncludedColumns
+                           FOR XML PATH('')), 1, 2, '') END AS IncludedColumns,
+                i.filter_definition AS Filter
             FROM sys.indexes i
             JOIN sys.tables t ON i.object_id = t.object_id
             JOIN sys.schemas s ON t.schema_id = s.schema_id
@@ -99,7 +100,8 @@ public class SqlServerCatalogQueries : ICatalogQueries
             IsUnique: Convert.ToBoolean(r["IsUnique"]),
             IsClustered: Convert.ToInt32(r["IsClustered"]) == 1,
             Columns: r["Columns"].ToString()!,
-            IncludedColumns: r["IncludedColumns"] as string
+            IncludedColumns: r["IncludedColumns"] as string,
+            Filter: r["Filter"] as string
         )).ToList();
     }
 
@@ -396,6 +398,20 @@ public class SqlServerCatalogQueries : ICatalogQueries
             // msdb not accessible (Azure SQL, permissions, etc.) — skip silently
             return [];
         }
+    }
+
+    public async Task<List<RowCountRow>> GetRowCountsAsync(IDbProvider provider, CancellationToken ct)
+    {
+        var data = await provider.ExecuteQueryAsync("""
+            SELECT s.name AS schema_name, t.name AS table_name, SUM(p.rows) AS row_count
+            FROM sys.tables t
+            JOIN sys.schemas s ON s.schema_id = t.schema_id
+            JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
+            GROUP BY s.name, t.name
+            """, ct);
+
+        return data.Rows.Cast<DataRow>().Select(r => new RowCountRow(
+            r["schema_name"].ToString()!, r["table_name"].ToString()!, Convert.ToInt64(r["row_count"]))).ToList();
     }
 
     public async Task<List<ObjectDependencyRow>> GetObjectDependenciesAsync(IDbProvider provider, CancellationToken ct)

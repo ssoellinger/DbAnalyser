@@ -429,6 +429,19 @@ public class OracleCatalogQueries : ICatalogQueries
         }).ToList();
     }
 
+    public async Task<List<RowCountRow>> GetRowCountsAsync(IDbProvider provider, CancellationToken ct)
+    {
+        var data = await provider.ExecuteQueryAsync($"""
+            SELECT OWNER AS schema_name, TABLE_NAME AS table_name, NUM_ROWS AS row_count
+            FROM ALL_TABLES
+            WHERE NUM_ROWS IS NOT NULL
+            {SchemaFilter(provider, "OWNER")}
+            """, ct);
+
+        return data.Rows.Cast<DataRow>().Select(r => new RowCountRow(
+            r["schema_name"].ToString()!, r["table_name"].ToString()!, Convert.ToInt64(r["row_count"]))).ToList();
+    }
+
     public async Task<List<ObjectDependencyRow>> GetObjectDependenciesAsync(IDbProvider provider, CancellationToken ct)
     {
         var data = await provider.ExecuteQueryAsync($"""

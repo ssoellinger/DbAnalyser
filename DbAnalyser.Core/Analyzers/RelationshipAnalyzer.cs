@@ -31,7 +31,7 @@ public partial class RelationshipAnalyzer : IAnalyzer
             r.FromSchema, r.FromName, r.FromType,
             r.ToSchema, r.ToName, r.ToType, r.ToDatabase,
             DetectedVia: "sys.sql_expression_dependencies")).ToList();
-        var parsedDeps = ParseViewDependencies(result.Schema);
+        var parsedDeps = ParseViewDependencies(result.Schema, context.ProviderType);
         var synonymDeps = ResolveSynonymDependencies(result.Schema);
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -469,8 +469,14 @@ public partial class RelationshipAnalyzer : IAnalyzer
         return visited.Order().ToList();
     }
 
-    private List<ObjectDependency> ParseViewDependencies(DatabaseSchema schema)
+    private List<ObjectDependency> ParseViewDependencies(DatabaseSchema schema, string providerType)
     {
+        // PostgreSQL only records what views use, so for its functions the source code is all there is
+        IEnumerable<(string Schema, string Name, string Type, string? Database, string Via)> ExtractCalls(
+            string definition, Dictionary<string, (string Schema, string Name, string Type)> known) => providerType == "postgresql"
+                ? ExtractExecReferences(definition, known).Concat(ExtractPostgreSqlReferences(definition, known))
+                : ExtractExecReferences(definition, known);
+
         var result = new List<ObjectDependency>();
         var currentDb = schema.DatabaseName;
 
@@ -524,7 +530,7 @@ public partial class RelationshipAnalyzer : IAnalyzer
             if (string.IsNullOrWhiteSpace(view.Definition)) continue;
 
             var refs = ExtractTableReferences(view.Definition, knownObjects, currentDb);
-            var execRefs = ExtractExecReferences(view.Definition, knownObjects);
+            var execRefs = ExtractCalls(view.Definition, knownObjects);
             foreach (var (refSchema, refName, refType, refDb, via) in refs.Concat(execRefs))
             {
                 if (refDb is null
@@ -550,7 +556,7 @@ public partial class RelationshipAnalyzer : IAnalyzer
             if (string.IsNullOrWhiteSpace(sp.Definition)) continue;
 
             var refs = ExtractTableReferences(sp.Definition, knownObjects, currentDb);
-            var execRefs = ExtractExecReferences(sp.Definition, knownObjects);
+            var execRefs = ExtractCalls(sp.Definition, knownObjects);
             foreach (var (refSchema, refName, refType, refDb, via) in refs.Concat(execRefs))
             {
                 if (refDb is null
@@ -576,7 +582,7 @@ public partial class RelationshipAnalyzer : IAnalyzer
             if (string.IsNullOrWhiteSpace(fn.Definition)) continue;
 
             var refs = ExtractTableReferences(fn.Definition, knownObjects, currentDb);
-            var execRefs = ExtractExecReferences(fn.Definition, knownObjects);
+            var execRefs = ExtractCalls(fn.Definition, knownObjects);
             foreach (var (refSchema, refName, refType, refDb, via) in refs.Concat(execRefs))
             {
                 if (refDb is null
@@ -613,7 +619,7 @@ public partial class RelationshipAnalyzer : IAnalyzer
             if (!string.IsNullOrWhiteSpace(tr.Definition))
             {
                 var refs = ExtractTableReferences(tr.Definition, knownObjects, currentDb);
-                var execRefs = ExtractExecReferences(tr.Definition, knownObjects);
+                var execRefs = ExtractCalls(tr.Definition, knownObjects);
                 foreach (var (refSchema, refName, refType, refDb, via) in refs.Concat(execRefs))
                 {
                     // Skip self-reference and parent table reference
@@ -696,6 +702,29 @@ public partial class RelationshipAnalyzer : IAnalyzer
 
         return found;
     }
+
+    private static HashSet<(string Schema, string Name, string Type, string? Database, string Via)> ExtractPostgreSqlReferences(
+        string definition,
+        Dictionary<string, (string Schema, string Name, string Type)> knownObjects)
+    {
+        var found = new HashSet<(string Schema, string Name, string Type, string? Database, string Via)>();
+
+        foreach (Match match in PostgreSqlChangeRegex().Matches(definition))
+            if (knownObjects.TryGetValue(match.Groups[1].Value.Replace("\"", ""), out var obj) && obj.Type is "Table" or "View")
+                found.Add((obj.Schema, obj.Name, obj.Type, null, "SQL: INSERT/UPDATE/DELETE"));
+
+        foreach (Match match in PostgreSqlCallRegex().Matches(definition))
+            if (knownObjects.TryGetValue(match.Groups[1].Value.Replace("\"", ""), out var obj) && obj.Type is "Procedure" or "Function")
+                found.Add((obj.Schema, obj.Name, obj.Type, null, "SQL: call"));
+
+        return found;
+    }
+
+    [GeneratedRegex("""\b(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?|DELETE\s+FROM(?:\s+ONLY)?|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+((?:(?:"[^"]+"|\w+)\.)?(?:"[^"]+"|\w+))""", RegexOptions.IgnoreCase)]
+    private static partial Regex PostgreSqlChangeRegex();
+
+    [GeneratedRegex("""(?<![\w".])((?:(?:"[^"]+"|\w+)\.)?(?:"[^"]+"|\w+))\s*\(""")]
+    private static partial Regex PostgreSqlCallRegex();
 
     /// <summary>PL/SQL calls a procedure just by its name, which may be part of a package or qualified by a schema.</summary>
     private static HashSet<(string Schema, string Name, string Type, string? Database, string Via)> ExtractPlSqlCalls(

@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DbAnalyser.Tests", "DbAnaly
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DbAnalyser.IntegrationTests", "DbAnalyser.IntegrationTests\DbAnalyser.IntegrationTests.csproj", "{4FC1AC30-3B0F-41DB-BAE5-8560E2B81AF6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DbAnalyser.Mcp", "DbAnalyser.Mcp\DbAnalyser.Mcp.csproj", "{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{4FC1AC30-3B0F-41DB-BAE5-8560E2B81AF6}.Release|x64.Build.0 = Release|Any CPU
 		{4FC1AC30-3B0F-41DB-BAE5-8560E2B81AF6}.Release|x86.ActiveCfg = Release|Any CPU
 		{4FC1AC30-3B0F-41DB-BAE5-8560E2B81AF6}.Release|x86.Build.0 = Release|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Debug|x64.Build.0 = Debug|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Debug|x86.Build.0 = Debug|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Release|x64.ActiveCfg = Release|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Release|x64.Build.0 = Release|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Release|x86.ActiveCfg = Release|Any CPU
+		{4DD0A26B-898F-4D2C-A42E-EFF033802DE7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

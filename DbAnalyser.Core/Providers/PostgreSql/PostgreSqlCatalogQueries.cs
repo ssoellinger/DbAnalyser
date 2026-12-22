@@ -97,7 +97,8 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
                 ix.indisunique AS is_unique,
                 CASE WHEN ix.indisclustered THEN true ELSE false END AS is_clustered,
                 {IndexColumns} AS columns,
-                {IncludedColumns} AS included_columns
+                {IncludedColumns} AS included_columns,
+                pg_get_expr(ix.indpred, ix.indrelid) AS filter
             FROM pg_index ix
             JOIN pg_class i ON ix.indexrelid = i.oid
             JOIN pg_class t ON ix.indrelid = t.oid
@@ -116,7 +117,8 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
             IsUnique: Convert.ToBoolean(r["is_unique"]),
             IsClustered: Convert.ToBoolean(r["is_clustered"]),
             Columns: r["columns"].ToString()!,
-            IncludedColumns: r["included_columns"] as string
+            IncludedColumns: r["included_columns"] as string,
+            Filter: r["filter"] as string
         )).ToList();
     }
 
@@ -341,6 +343,26 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
 
     public Task<List<JobRow>> GetJobsAsync(IDbProvider provider, string databaseName, CancellationToken ct) =>
         Task.FromResult<List<JobRow>>([]);
+
+    public async Task<List<RowCountRow>> GetRowCountsAsync(IDbProvider provider, CancellationToken ct)
+    {
+        var data = await provider.ExecuteQueryAsync("""
+            SELECT schema_name, table_name, row_count
+            FROM (
+                SELECT n.nspname AS schema_name, c.relname AS table_name,
+                    -- a table without storage is empty; 0 or -1 otherwise means that it was never counted
+                    CASE WHEN pg_relation_size(c.oid) = 0 THEN 0
+                         WHEN c.reltuples > 0 THEN c.reltuples::bigint END AS row_count
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+            ) counts
+            WHERE row_count IS NOT NULL
+            """, ct);
+
+        return data.Rows.Cast<DataRow>().Select(r => new RowCountRow(
+            r["schema_name"].ToString()!, r["table_name"].ToString()!, Convert.ToInt64(r["row_count"]))).ToList();
+    }
 
     public async Task<List<ObjectDependencyRow>> GetObjectDependenciesAsync(IDbProvider provider, CancellationToken ct)
     {

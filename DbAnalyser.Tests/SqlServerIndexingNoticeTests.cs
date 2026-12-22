@@ -21,6 +21,7 @@ public class SqlServerIndexingNoticeTests
 
         Assert.Contains("missing-index suggestions", notice);
         Assert.Contains("VIEW SERVER STATE permission was denied", notice);
+        Assert.Contains("VIEW SERVER STATE permission was denied", await _queries.GetUsageNoticeAsync(_provider, CancellationToken.None));
     }
 
     [Fact]
@@ -29,5 +30,6 @@ public class SqlServerIndexingNoticeTests
         _provider.ExecuteQueryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new DataTable());
 
         Assert.Null(await _queries.GetIndexingNoticeAsync(_provider, CancellationToken.None));
+        Assert.Null(await _queries.GetUsageNoticeAsync(_provider, CancellationToken.None));
     }
 }

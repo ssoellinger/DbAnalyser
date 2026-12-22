@@ -8,6 +8,9 @@ public class IndexingAnalyzer : IAnalyzer
 {
     public string Name => "indexing";
 
+    /// <summary>An index for a monthly report needs at least this long to be used.</summary>
+    private const int MinimumDays = 30;
+
     public async Task AnalyzeAsync(AnalysisContext context, AnalysisResult result, CancellationToken ct = default)
     {
         if (result.Schema is null)
@@ -18,6 +21,19 @@ public class IndexingAnalyzer : IAnalyzer
         var inventory = await context.PerformanceQueries.GetIndexInventoryAsync(context.Provider, ct);
         result.IndexInventory = inventory;
         result.IndexingNotice = await context.PerformanceQueries.GetIndexingNoticeAsync(context.Provider, ct);
+
+        // SQL Server starts counting again at every restart
+        var (_, uptimeDays) = context.ProviderType == "sqlserver"
+            ? await context.ServerQueries.GetServerUptimeAsync(context.Provider, ct) : (null, null);
+        string DropSuggestion(IndexInventoryItem idx)
+        {
+            if (uptimeDays < MinimumDays)
+                return $"Use is only counted for {uptimeDays} days, since the last restart. Wait for at least {MinimumDays} days before you drop it.";
+            string Quote(string name) => SqlName.Quote(name, context.ProviderType);
+            return context.ProviderType == "postgresql" || context.ProviderType == "oracle"
+                ? $"DROP INDEX {Quote(idx.SchemaName)}.{Quote(idx.IndexName)}"
+                : $"DROP INDEX {Quote(idx.IndexName)} ON {Quote(idx.SchemaName)}.{Quote(idx.TableName)}";
+        }
 
         // Detect unused from the inventory (non-clustered, non-unique, zero reads, has writes)
         foreach (var idx in inventory)
@@ -32,7 +48,7 @@ public class IndexingAnalyzer : IAnalyzer
                     SchemaName: idx.SchemaName,
                     TableName: idx.TableName,
                     Description: $"Index [{idx.IndexName}] on [{idx.SchemaName}].[{idx.TableName}] has zero reads but {idx.UserUpdates:N0} write operations.",
-                    Recommendation: $"DROP INDEX [{idx.IndexName}] ON [{idx.SchemaName}].[{idx.TableName}]",
+                    Recommendation: DropSuggestion(idx),
                     ImpactScore: null,
                     EqualityColumns: null,
                     InequalityColumns: null,
@@ -108,6 +124,9 @@ public class IndexingAnalyzer : IAnalyzer
                 {
                     var a = indexes[i];
                     var b = indexes[j];
+
+                    // An index on some of the rows, or of another kind, cannot replace the other
+                    if (a.Filter != b.Filter || a.Type != b.Type) continue;
 
                     var shorter = a.Columns.Count <= b.Columns.Count ? a : b;
                     var longer = a.Columns.Count <= b.Columns.Count ? b : a;

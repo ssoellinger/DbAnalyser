@@ -50,6 +50,9 @@ DbAnalyser.Desktop/out/
 DbAnalyser.Desktop/dist/
 DbAnalyser.Desktop/resources/api/
 
+## Published MCP server
+/mcp/
+
 ## Local passwords
 .env
 *.local.sql

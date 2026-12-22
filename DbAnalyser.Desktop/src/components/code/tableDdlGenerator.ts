@@ -41,7 +41,7 @@ function indexDdl(table: TableInfo, index: TableInfo['indexes'][number], provide
   const included = index.includedColumns?.length
     ? ` INCLUDE (${index.includedColumns.map((c) => quoteName(c, provider)).join(', ')})` : '';
   return `CREATE ${index.isUnique ? 'UNIQUE ' : ''}${kind}INDEX ${provider === 'oracle' ? `${quoteName(table.schemaName, provider)}.${name}` : name}\n`
-    + `    ON ${quoteName(table.schemaName, provider)}.${quoteName(table.tableName, provider)}${method} (${index.columns.map(column).join(', ')})${included};`;
+    + `    ON ${quoteName(table.schemaName, provider)}.${quoteName(table.tableName, provider)}${method} (${index.columns.map(column).join(', ')})${included}${index.filter ? ` WHERE ${index.filter}` : ''};`;
 }
 
 function ruleDdl(event: 'DELETE' | 'UPDATE', rule: string): string {

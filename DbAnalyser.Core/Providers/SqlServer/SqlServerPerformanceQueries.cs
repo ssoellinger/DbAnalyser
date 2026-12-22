@@ -154,6 +154,24 @@ public class SqlServerPerformanceQueries : IPerformanceQueries
         }
     }
 
+    public async Task<string?> GetUsageNoticeAsync(IDbProvider provider, CancellationToken ct)
+    {
+        try
+        {
+            await provider.ExecuteQueryAsync("""
+                SELECT (SELECT TOP 1 1 FROM sys.dm_db_index_usage_stats) AS Tables,
+                       (SELECT TOP 1 1 FROM sys.dm_exec_procedure_stats) AS Procedures
+                """, ct);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return "Usage is only estimated from names, row counts and references. "
+                + $"SQL Server says: {ex.Message.ReplaceLineEndings(" ")} "
+                + "An administrator can allow it with GRANT VIEW SERVER STATE, or VIEW DATABASE STATE in Azure SQL Database.";
+        }
+    }
+
     public async Task<List<TableUsageRow>> GetTableUsageStatsAsync(IDbProvider provider, CancellationToken ct)
     {
         const string sql = """
@@ -216,7 +234,7 @@ public class SqlServerPerformanceQueries : IPerformanceQueries
             FROM sys.objects o
             LEFT JOIN sys.dm_exec_function_stats fs
                 ON o.object_id = fs.object_id AND fs.database_id = DB_ID()
-            WHERE o.type IN ('FN', 'IF', 'TF')
+            WHERE o.type = 'FN' -- the server only counts scalar functions
             """;
 
         try

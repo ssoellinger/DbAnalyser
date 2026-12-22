@@ -74,6 +74,12 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 - HTML report generation
 - JSON export for automation/CI pipelines
 
+### MCP Server for AI Assistants
+
+- Lets Claude and other assistants ask about the structure, dependencies, quality, indexes and usage of a database
+- **Read-only**: there is no tool that runs SQL, so an assistant cannot change anything
+- **No table data**: names, source code, statistics and counts, but never the values stored in tables
+
 ## Database Support
 
 - **SQL Server** 2019+ (Windows Auth & SQL Auth)
@@ -97,6 +103,7 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 DbAnalyser.sln
 ├── DbAnalyser.Core/          # Analyzers, providers, models (shared library)
 ├── DbAnalyser.Api/           # REST API + SignalR hub
+├── DbAnalyser.Mcp/           # MCP server for AI assistants
 ├── DbAnalyser.Desktop/       # Electron + React app
 ├── DbAnalyser/               # CLI tool
 ├── DbAnalyser.Tests/         # Unit tests
@@ -166,6 +173,61 @@ dotnet run --project DbAnalyser -- \
 ```bash
 dotnet run --project DbAnalyser.Api -- --port=5000
 ```
+
+### MCP Server
+
+```bash
+dotnet publish DbAnalyser.Mcp -c Release -o mcp
+```
+
+This creates `mcp/DbAnalyser.Mcp.exe` (without `.exe` on macOS and Linux). An assistant starts it itself. For Claude Code:
+
+```bash
+claude mcp add dbanalyser \
+  -e DBANALYSER_MCP_PROVIDER=postgresql \
+  -e "DBANALYSER_MCP_CONNECTION_STRING=Host=localhost;Database=shop;Username=reader;Password=..." \
+  -- /full/path/to/mcp/DbAnalyser.Mcp.exe
+```
+
+Other assistants, such as Claude Desktop, use a configuration file:
+
+```json
+{
+  "mcpServers": {
+    "dbanalyser": {
+      "command": "C:\\full\\path\\to\\mcp\\DbAnalyser.Mcp.exe",
+      "env": {
+        "DBANALYSER_MCP_PROVIDER": "sqlserver",
+        "DBANALYSER_MCP_CONNECTION_STRING": "Server=localhost;Database=Shop;Trusted_Connection=true;TrustServerCertificate=true"
+      }
+    }
+  }
+}
+```
+
+The provider is `sqlserver`, `postgresql` or `oracle`. A connection string that names a database is limited to it. Without one, all databases of the server can be analysed; for Oracle, these are all schemas the user can see.
+
+| Tool | What it answers |
+|------|-----------------|
+| `list_databases` | Which databases are there? |
+| `get_overview` | How big is it, what is most connected, where are problems? |
+| `search_objects` | Where is something named or used in source code? |
+| `describe_table` | Columns, indexes, foreign keys, likely relationships, triggers |
+| `get_source_code` | Source code of a view, procedure, function, trigger or type |
+| `get_dependencies` | What breaks if I change this? |
+| `find_quality_issues` | Missing keys, foreign keys without index, naming and more |
+| `analyze_indexes` | Missing, unused and duplicate indexes |
+| `find_unused_objects` | What is probably not used any more? |
+| `profile_table` | Number of rows, empty and different values per column |
+| `refresh` | Reads the database again after a change |
+
+Before you connect it:
+
+- **Use a database user that may only read.** The assistant stores the connection string, with its password, in its configuration file.
+- **Some answers need more rights.** Without them, the server says what is missing:
+  - SQL Server: `GRANT VIEW DEFINITION` for source code and dependencies, `GRANT VIEW SERVER STATE` for index and usage statistics
+  - Oracle: `GRANT SELECT ANY DICTIONARY` for index and usage statistics
+- **Names and source code go to the provider of the assistant.** If a procedure contains a password or personal data, that goes along.
 
 ## Building for Distribution
 

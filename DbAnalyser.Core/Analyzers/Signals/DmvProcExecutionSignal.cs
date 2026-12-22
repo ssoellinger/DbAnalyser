@@ -12,6 +12,10 @@ public class DmvProcExecutionSignal : IUsageSignal
         var results = new List<SignalResult>();
         var uptimeDays = result.UsageAnalysis?.ServerUptimeDays ?? 0;
 
+        // The server forgets a procedure or function when it needs the memory, so a missing count does not prove
+        // that it was never executed
+        const string noExecution = "No execution remembered. The server forgets those that run rarely";
+
         // Stored procedures
         var procRows = await context.PerformanceQueries.GetProcExecutionStatsAsync(context.Provider, ct);
 
@@ -28,7 +32,7 @@ public class DmvProcExecutionSignal : IUsageSignal
             else if (uptimeDays >= 30)
             {
                 results.Add(new SignalResult(objectName, "Procedure", -0.8,
-                    $"Never executed in {uptimeDays} days of uptime"));
+                    noExecution));
             }
         }
 
@@ -50,11 +54,11 @@ public class DmvProcExecutionSignal : IUsageSignal
                 else if (uptimeDays >= 30)
                 {
                     results.Add(new SignalResult(objectName, "Function", -0.8,
-                        $"Never executed in {uptimeDays} days of uptime"));
+                        noExecution));
                 }
             }
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Function stats not available on older SQL Server versions
         }

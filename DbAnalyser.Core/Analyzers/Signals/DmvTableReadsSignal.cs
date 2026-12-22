@@ -30,7 +30,7 @@ public class DmvTableReadsSignal : IUsageSignal
             else if (row.TotalReads == 0 && row.TotalWrites == 0 && uptimeDays >= 30)
             {
                 results.Add(new SignalResult(objectName, "Table", -0.8,
-                    $"No reads or writes detected in {uptimeDays} days of uptime"));
+                    $"No reads or writes detected in {uptimeDays} days of uptime", IsMeasured: true));
             }
         }
 
