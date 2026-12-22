@@ -54,6 +54,27 @@ function parseIoStats(messages: string[]): TableIoStat[] {
   return stats;
 }
 
+const ORACLE_LABELS: Record<string, string> = {
+  'session logical reads': 'Blocks read from memory (logical reads)',
+  'physical reads': 'Blocks read from disk (physical reads)',
+  'db block changes': 'Blocks changed',
+  'redo size': 'Redo written (bytes)',
+  'table scan rows gotten': 'Rows read by full scans',
+  'table fetch by rowid': 'Rows fetched through an index',
+  'sorts (memory)': 'Sorts in memory',
+  'sorts (disk)': 'Sorts on disk',
+};
+
+/** Oracle counts per statement, not per table. Format: "IO: physical reads = 5" */
+export function parseOracleIoStats(messages: string[]): { label: string; value: number }[] {
+  return messages.flatMap((m) => {
+    const match = m.match(/^IO: (.+) = (-?\d+)$/);
+    return match ? [{ label: ORACLE_LABELS[match[1]] ?? match[1], value: Number(match[2]) }] : [];
+  });
+}
+
+const NOT_AVAILABLE = 'IO statistics are not available';
+
 function Heatbar({ value, max, color }: { value: number; max: number; color: string }) {
   if (max === 0) return <span className="text-text-muted">0</span>;
   const pct = Math.min((value / max) * 100, 100);
@@ -76,6 +97,28 @@ export function IoStatsView({ messages }: IoStatsViewProps) {
     totalLogical: stats.reduce((sum, s) => sum + s.logicalReads, 0),
     totalPhysical: stats.reduce((sum, s) => sum + s.physicalReads, 0),
   }), [stats]);
+
+  const notAvailable = messages.find((m) => m.startsWith(NOT_AVAILABLE));
+  if (notAvailable) return <p className="text-sm text-text-secondary">{notAvailable}</p>;
+
+  const oracleStats = parseOracleIoStats(messages);
+  if (oracleStats.length > 0) {
+    return (
+      <div className="space-y-2">
+      <table className="text-xs rounded border border-border">
+        <tbody>
+          {oracleStats.map((s) => (
+            <tr key={s.label} className="border-b border-border/50">
+              <td className="px-3 py-1.5 text-text-secondary">{s.label}</td>
+              <td className="px-3 py-1.5 text-right font-medium text-text-primary">{s.value.toLocaleString()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-text-muted">The first run of a statement also counts the lookup of its tables and columns. Run it again to see only the statement itself.</p>
+      </div>
+    );
+  }
 
   if (stats.length === 0) return null;
 
@@ -172,5 +215,6 @@ export function IoStatsView({ messages }: IoStatsViewProps) {
 
 /** Check if messages contain STATISTICS IO data */
 export function hasIoStats(messages: string[]): boolean {
-  return messages.some((m) => m.match(/Table '([^']+)'\.\s*Scan count/));
+  return messages.some((m) => m.match(/Table '([^']+)'\.\s*Scan count/) || m.startsWith(NOT_AVAILABLE))
+    || parseOracleIoStats(messages).length > 0;
 }

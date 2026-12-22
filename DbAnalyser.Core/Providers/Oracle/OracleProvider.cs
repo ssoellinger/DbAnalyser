@@ -165,6 +165,16 @@ public class OracleProvider : IDbProvider
         // Normal execution
         await using var conn = await OpenForQueriesAsync(connectionString, ct);
 
+        Dictionary<string, long>? before = null;
+        if (showStats)
+        {
+            await ReadSessionStatisticsAsync(conn, ct); // parses the query, so that its cost is not counted below
+            before = await ReadSessionStatisticsAsync(conn, ct);
+            if (before is null)
+                messages.Add("IO statistics are not available: this user may not read V$MYSTAT and V$STATNAME. "
+                    + "A database administrator can allow it with GRANT SELECT ANY DICTIONARY.");
+        }
+
         var limitedSql = SqlRowLimiter.ApplyRowLimitForOracle(sql, maxRows);
         await using var cmd = new OracleCommand(limitedSql, conn) { CommandTimeout = timeoutSeconds };
         await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
@@ -172,7 +182,38 @@ public class OracleProvider : IDbProvider
 
         ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
 
+        if (before is not null && await ReadSessionStatisticsAsync(conn, ct) is { } after)
+            messages.AddRange(SessionStatistics.Select(name =>
+                $"IO: {name} = {after.GetValueOrDefault(name) - before.GetValueOrDefault(name)}"));
+
         return new QueryExecutionResult(results, messages);
+    }
+
+    private static readonly string[] SessionStatistics =
+    [
+        "session logical reads", "physical reads", "db block changes", "redo size",
+        "table scan rows gotten", "table fetch by rowid", "sorts (memory)", "sorts (disk)"
+    ];
+
+    /// <summary>Totals of the connection so far, or null if the user may not read them.</summary>
+    private static async Task<Dictionary<string, long>?> ReadSessionStatisticsAsync(OracleConnection conn, CancellationToken ct)
+    {
+        await using var cmd = new OracleCommand($"""
+            SELECT n.NAME, s.VALUE FROM V$MYSTAT s JOIN V$STATNAME n ON n.STATISTIC# = s.STATISTIC#
+            WHERE n.NAME IN ({string.Join(", ", SessionStatistics.Select(name => $"'{name}'"))})
+            """, conn);
+        try
+        {
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            var statistics = new Dictionary<string, long>();
+            while (await reader.ReadAsync(ct))
+                statistics[reader.GetString(0)] = Convert.ToInt64(reader.GetValue(1));
+            return statistics;
+        }
+        catch (OracleException ex) when (ex.Number is 942 or 1031) // no access
+        {
+            return null;
+        }
     }
 
     public async Task<string> BeginTransactionAsync(string connectionString, CancellationToken ct = default)

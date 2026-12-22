@@ -104,10 +104,10 @@ export function QueryToolbar({
         Plan
       </button>
 
-      {providerType === 'sqlserver' && (
+      {(providerType === 'sqlserver' || providerType === 'oracle') && (
         <button onClick={onExecuteIoStats} disabled={isExecuting}
           className="px-2 py-1 text-xs rounded border border-border text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
-          title="Execute with STATISTICS IO (shows table read counts)">
+          title={providerType === 'oracle' ? 'Execute and show how much the statement read and wrote' : 'Execute with STATISTICS IO (shows table read counts)'}>
           IO Stats
         </button>
       )}

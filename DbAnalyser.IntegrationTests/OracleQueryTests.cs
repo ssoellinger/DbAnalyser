@@ -34,6 +34,22 @@ public class OracleQueryTests : OracleTestBase
     }
 
     [OracleFact]
+    public async Task ShowStats_ReportsWhatTheStatementRead()
+    {
+        await ExecuteAsync($"INSERT INTO {Prefix}_T SELECT LEVEL FROM dual CONNECT BY LEVEL <= 5000");
+        await using var provider = await Bundle.Factory.CreateAsync(ConnectionString, CancellationToken.None);
+
+        var result = await provider.ExecuteQueryFullAsync($"SELECT /*+ FULL(t) */ COUNT(*) FROM {Prefix}_T t", ConnectionString, showStats: true);
+
+        Assert.Equal(5001m, Convert.ToDecimal(Value(result)));
+        if (result.Messages.Any(m => m.StartsWith("IO statistics are not available")))
+            return; // a user without access gets the reason instead
+        long Read(string name) => long.Parse(result.Messages.Single(m => m.StartsWith($"IO: {name} = ")).Split(" = ")[1]);
+        Assert.InRange(Read("session logical reads"), 5, 2000);
+        Assert.InRange(Read("table scan rows gotten"), 5001, 20000);
+    }
+
+    [OracleFact]
     public async Task PlSqlBlock_WithSqlPlusTerminator_Runs()
     {
         await using var provider = await Bundle.Factory.CreateAsync(ConnectionString, CancellationToken.None);
