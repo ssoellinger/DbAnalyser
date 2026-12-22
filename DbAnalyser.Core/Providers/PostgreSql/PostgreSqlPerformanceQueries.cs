@@ -51,8 +51,63 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
         )).ToList();
     }
 
-    public Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct) =>
-        Task.FromResult<List<MissingIndexRow>>([]);
+    /// <summary>
+    /// Finds foreign keys without an index, which PostgreSQL does not create by itself.
+    /// It keeps no record of indexes that queries could have used, so nothing else is suggested.
+    /// </summary>
+    public async Task<List<MissingIndexRow>> GetMissingIndexesAsync(IDbProvider provider, CancellationToken ct)
+    {
+        // An index serves a key if the columns of the key come first, in any order. indkey starts at 0.
+        const string sql = """
+            SELECT
+                n.nspname AS schema_name,
+                t.relname AS table_name,
+                c.conname AS key_name,
+                pn.nspname || '.' || p.relname AS parent,
+                key.columns,
+                format('CREATE INDEX ON %I.%I (%s)', n.nspname, t.relname, key.quoted_columns) AS create_statement
+            FROM pg_constraint c
+            JOIN pg_class t ON t.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = t.relnamespace
+            JOIN pg_class p ON p.oid = c.confrelid
+            JOIN pg_namespace pn ON pn.oid = p.relnamespace
+            CROSS JOIN LATERAL (
+                SELECT string_agg(a.attname, ', ' ORDER BY k.position) AS columns,
+                       string_agg(quote_ident(a.attname), ', ' ORDER BY k.position) AS quoted_columns
+                FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, position)
+                JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+            ) key
+            WHERE c.contype = 'f'
+              AND NOT t.relispartition -- the index belongs on the partitioned table
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM pg_index i
+                  JOIN pg_class ic ON ic.oid = i.indexrelid
+                  JOIN pg_am am ON am.oid = ic.relam
+                  WHERE i.indrelid = c.conrelid
+                    AND i.indisvalid
+                    AND i.indpred IS NULL -- covers all rows
+                    AND am.amname IN ('btree', 'hash')
+                    AND (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey)
+            ORDER BY n.nspname, t.relname, c.conname
+            """;
+
+        var data = await provider.ExecuteQueryAsync(sql, ct);
+        return data.Rows.Cast<DataRow>()
+            .Select(r =>
+            {
+                var table = $"{r["schema_name"]}.{r["table_name"]}";
+                return new MissingIndexRow(
+                    r["schema_name"].ToString()!, r["table_name"].ToString()!, ImpactScore: null,
+                    r["columns"].ToString(), null, null, null, null,
+                    Description: $"Foreign key {r["key_name"]} ({r["columns"]}) has no index. Joins to {r["parent"]} are slower, "
+                        + $"and deleting rows or changing keys there has to search all of {table}.",
+                    CreateStatement: r["create_statement"].ToString());
+            })
+            // Two foreign keys on the same columns need only one index
+            .DistinctBy(m => (m.SchemaName, m.TableName, m.EqualityColumns))
+            .ToList();
+    }
 
     public async Task<List<TableUsageRow>> GetTableUsageStatsAsync(IDbProvider provider, CancellationToken ct)
     {

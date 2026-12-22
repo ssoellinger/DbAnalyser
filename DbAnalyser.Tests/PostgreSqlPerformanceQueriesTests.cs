@@ -9,16 +9,6 @@ public class PostgreSqlPerformanceQueriesTests
     private readonly PostgreSqlPerformanceQueries _queries = new();
 
     [Fact]
-    public async Task GetMissingIndexesAsync_ReturnsEmpty()
-    {
-        var provider = Substitute.For<IDbProvider>();
-
-        var result = await _queries.GetMissingIndexesAsync(provider, CancellationToken.None);
-
-        Assert.Empty(result);
-    }
-
-    [Fact]
     public async Task GetProcExecutionStatsAsync_ReturnsEmpty()
     {
         var provider = Substitute.For<IDbProvider>();
