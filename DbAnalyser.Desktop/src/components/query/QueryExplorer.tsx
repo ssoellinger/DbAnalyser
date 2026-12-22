@@ -6,7 +6,7 @@ import { formatColumnType } from '../shared/formatColumnType';
 import { generateTableDdl, generateJobDdl, generateSequenceDdl, generateUdtDdl, generateSynonymDdl } from '../code/tableDdlGenerator';
 import {
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef, generateExec,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase,
 } from './queryHelpers';
 
 interface QueryExplorerProps {
@@ -106,9 +106,7 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
       {item.type === 'Job' && (
         <>
           <MenuItem label={providerType === 'oracle' ? 'Run job' : 'EXEC (sp_start_job)'} onClick={() => {
-            onAction(providerType === 'oracle'
-              ? `BEGIN DBMS_SCHEDULER.RUN_JOB('${ref2}'); END;\n/\n`
-              : `EXEC msdb.dbo.sp_start_job @job_name = '${item.label}';\n`, db);
+            onAction(generateRunJob(ref2, item.label, providerType), db);
             onClose();
           }} />
           <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
@@ -237,13 +235,16 @@ export function QueryExplorer({ onInsertText, onOpenInNewTab }: QueryExplorerPro
       });
     }
     for (const j of schema.jobs) {
+      // Oracle jobs belong to a schema, those of SQL Server to the server
+      const owner = providerType === 'oracle' ? j.steps[0]?.databaseName ?? undefined : undefined;
       list.push({
         fullName: j.jobName,
         label: j.jobName,
-        schemaName: providerType === 'oracle' ? j.steps[0]?.databaseName ?? '' : '',
+        schemaName: owner ?? '',
         type: 'Job',
         columns: [],
         definition: generateJobDdl(j),
+        databaseName: owner,
       });
     }
 
@@ -273,16 +274,7 @@ export function QueryExplorer({ onInsertText, onOpenInNewTab }: QueryExplorerPro
   }
 
   // In server mode: databases → type groups. In single DB: just type groups.
-  const databases = useMemo(() => {
-    if (!isServerMode) return null;
-    const byDb = new Map<string, TreeItem[]>();
-    for (const item of filtered) {
-      const db = item.databaseName ?? 'Unknown';
-      if (!byDb.has(db)) byDb.set(db, []);
-      byDb.get(db)!.push(item);
-    }
-    return byDb;
-  }, [filtered, isServerMode]);
+  const databases = useMemo(() => (isServerMode ? groupByDatabase(filtered) : null), [filtered, isServerMode]);
 
   const typeGroups = useMemo(() => groupByType(filtered), [filtered]);
 

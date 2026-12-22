@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   getStatementAtCursor,
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef, generateExec,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase,
 } from '../components/query/queryHelpers';
 import type { TableInfo } from '../api/types';
 
@@ -197,6 +197,25 @@ describe('generateExec', () => {
 
   it('leaves room for the member of an Oracle package', () => {
     expect(generateExec('"HR"."K"', 'oracle', 'PACKAGE K AS')).toContain('BEGIN "HR"."K".; END;');
+  });
+});
+
+describe('generateRunJob', () => {
+  it('starts a job by its name', () => {
+    expect(generateRunJob('"HR"."NIGHTLY"', 'NIGHTLY', 'oracle')).toBe(`BEGIN DBMS_SCHEDULER.RUN_JOB('"HR"."NIGHTLY"'); END;\n/\n`);
+    expect(generateRunJob('', 'Nightly', 'sqlserver')).toBe(`EXEC msdb.dbo.sp_start_job @job_name = 'Nightly';\n`);
+  });
+
+  it('allows quotes in the name', () => {
+    expect(generateRunJob(`"HR"."Bob's"`, `Bob's`, 'oracle')).toContain(`('"HR"."Bob''s"')`);
+    expect(generateRunJob('', `Bob's`, 'sqlserver')).toContain(`'Bob''s'`);
+  });
+});
+
+describe('groupByDatabase', () => {
+  it('leaves out objects of the server, which are listed on their own', () => {
+    const table = { databaseName: 'A' }, job = { databaseName: undefined };
+    expect([...groupByDatabase([table, job])]).toEqual([['A', [table]]]);
   });
 });
 

@@ -204,6 +204,26 @@ export function generateExec(ref: string, provider: string, definition?: string)
   return `BEGIN ${ref}${member}; END;\n/\n`;
 }
 
+/** Statement that starts a job. Oracle takes the quoted name including the schema. */
+export function generateRunJob(ref: string, jobName: string, provider: string): string {
+  const text = (value: string) => `'${value.replace(/'/g, "''")}'`;
+  return provider === 'oracle'
+    ? `BEGIN DBMS_SCHEDULER.RUN_JOB(${text(ref)}); END;\n/\n`
+    : `EXEC msdb.dbo.sp_start_job @job_name = ${text(jobName)};\n`;
+}
+
+/** Objects of the server itself, such as SQL Server jobs, belong to no database and are left out. */
+export function groupByDatabase<T extends { databaseName?: string }>(items: T[]): Map<string, T[]> {
+  const byDatabase = new Map<string, T[]>();
+  for (const item of items) {
+    if (!item.databaseName) continue;
+    const group = byDatabase.get(item.databaseName);
+    if (group) group.push(item);
+    else byDatabase.set(item.databaseName, [item]);
+  }
+  return byDatabase;
+}
+
 export function generateSelectTop(table: TableInfo, n = 1000, provider?: string): string {
   const ref = tableRef(table, provider);
   if (provider === 'oracle') return `SELECT *\nFROM ${ref}\nOFFSET 0 ROWS FETCH NEXT ${n} ROWS ONLY\n`;
