@@ -59,9 +59,20 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
         )).ToList();
     }
 
+    /// <summary>
+    /// Columns of the index "ix" on table "t". An expression has column number 0 and is shown as its text,
+    /// without spaces after commas, because ", " separates the columns.
+    /// </summary>
+    internal const string IndexColumns = """
+        (SELECT string_agg(COALESCE(a.attname::text, replace(pg_get_indexdef(ix.indexrelid, k.position::int, true), ', ', ',')),
+                           ', ' ORDER BY k.position)
+         FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, position)
+         LEFT JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum)
+        """;
+
     public async Task<List<IndexRow>> GetAllIndexesAsync(IDbProvider provider, CancellationToken ct)
     {
-        var data = await provider.ExecuteQueryAsync("""
+        var data = await provider.ExecuteQueryAsync($"""
             SELECT
                 n.nspname AS schema_name,
                 t.relname AS table_name,
@@ -69,16 +80,14 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
                 am.amname AS index_type,
                 ix.indisunique AS is_unique,
                 CASE WHEN ix.indisclustered THEN true ELSE false END AS is_clustered,
-                string_agg(a.attname, ', ' ORDER BY array_position(ix.indkey, a.attnum)) AS columns
+                {IndexColumns} AS columns
             FROM pg_index ix
             JOIN pg_class i ON ix.indexrelid = i.oid
             JOIN pg_class t ON ix.indrelid = t.oid
             JOIN pg_namespace n ON t.relnamespace = n.oid
             JOIN pg_am am ON i.relam = am.oid
-            JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
             WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
               AND i.relname IS NOT NULL
-            GROUP BY n.nspname, t.relname, i.relname, am.amname, ix.indisunique, ix.indisclustered
             ORDER BY n.nspname, t.relname, i.relname
             """, ct);
 

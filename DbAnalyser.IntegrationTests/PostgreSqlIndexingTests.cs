@@ -31,6 +31,36 @@ public class PostgreSqlIndexingTests
     }
 
     [PostgresFact]
+    public async Task IndexesOnExpressions_AreListed()
+    {
+        var bundle = new PostgreSqlBundle();
+        await using var provider = await bundle.Factory.CreateAsync(
+            new TestFixture().PostgresConnectionString!, CancellationToken.None);
+        var table = $"dba_{Guid.NewGuid():N}"[..14];
+
+        await provider.ExecuteQueryAsync($"""
+            CREATE TABLE {table} (id integer, "Note" text);
+            CREATE INDEX {table}_1 ON {table} (lower("Note"));
+            CREATE INDEX {table}_2 ON {table} ("Note", coalesce(id, 0), id);
+            """, CancellationToken.None);
+        try
+        {
+            // A comma inside an expression has no space, because ", " separates the columns
+            string[] expected = [$"{table}_1: lower(\"Note\")", $"{table}_2: Note, COALESCE(id,0), id"];
+
+            var inventory = await bundle.PerformanceQueries.GetIndexInventoryAsync(provider, CancellationToken.None);
+            Assert.Equal(expected, inventory.Where(i => i.TableName == table).Select(i => $"{i.IndexName}: {i.Columns}"));
+
+            var catalog = await bundle.CatalogQueries.GetAllIndexesAsync(provider, CancellationToken.None);
+            Assert.Equal(expected, catalog.Where(i => i.TableName == table).Select(i => $"{i.IndexName}: {i.Columns}"));
+        }
+        finally
+        {
+            await provider.ExecuteQueryAsync($"DROP TABLE {table}", CancellationToken.None);
+        }
+    }
+
+    [PostgresFact]
     public async Task MissingIndexes_AreForeignKeysWithoutOne()
     {
         var bundle = new PostgreSqlBundle();

@@ -7,7 +7,7 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
 {
     public async Task<List<IndexInventoryItem>> GetIndexInventoryAsync(IDbProvider provider, CancellationToken ct)
     {
-        const string sql = """
+        var sql = $"""
             SELECT
                 n.nspname AS schema_name,
                 t.relname AS table_name,
@@ -15,7 +15,7 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
                 am.amname AS index_type,
                 ix.indisunique AS is_unique,
                 CASE WHEN ix.indisclustered THEN true ELSE false END AS is_clustered,
-                string_agg(a.attname, ', ' ORDER BY array_position(ix.indkey, a.attnum)) AS columns,
+                {PostgreSqlCatalogQueries.IndexColumns} AS columns,
                 COALESCE(s.idx_scan, 0) AS idx_scan,
                 pg_relation_size(i.oid) / 1024 AS size_kb
             FROM pg_index ix
@@ -23,13 +23,10 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
             JOIN pg_class t ON ix.indrelid = t.oid
             JOIN pg_namespace n ON t.relnamespace = n.oid
             JOIN pg_am am ON i.relam = am.oid
-            JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
             LEFT JOIN pg_stat_user_indexes s ON s.indexrelid = i.oid
             -- names starting with pg_ are reserved, such as pg_toast, where long values are stored
             WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
               AND i.relname IS NOT NULL
-            GROUP BY n.nspname, t.relname, i.relname, am.amname, ix.indisunique,
-                     ix.indisclustered, s.idx_scan, i.oid
             ORDER BY n.nspname, t.relname, i.relname
             """;
 
