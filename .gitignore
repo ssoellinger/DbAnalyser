@@ -51,4 +51,5 @@ DbAnalyser.Desktop/dist/
 DbAnalyser.Desktop/resources/api/
 
 ## Local passwords
+.env
 *.local.sql

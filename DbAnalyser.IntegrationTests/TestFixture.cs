@@ -8,11 +8,8 @@ namespace DbAnalyser.IntegrationTests;
 /// </summary>
 public class TestFixture
 {
-    // Matches the oracle service in docker-compose.yml
-    private const string DefaultOracleConnectionString =
-        "Data Source=localhost:1521/XEPDB1;User Id=testapp;Password=changeme";
-
     public string? ConnectionString { get; }
+    /// <summary>Empty when no server is configured; <see cref="OracleFactAttribute"/> then skips the test.</summary>
     public string OracleConnectionString { get; }
     public string? PostgresConnectionString { get; }
 
@@ -29,7 +26,7 @@ public class TestFixture
 
         OracleConnectionString = config["DBANALYSER_ORACLE_CONNECTION_STRING"]
             ?? config["OracleConnectionString"]
-            ?? DefaultOracleConnectionString;
+            ?? string.Empty;
 
         PostgresConnectionString = config["DBANALYSER_POSTGRES_CONNECTION_STRING"]
             ?? config["PostgresConnectionString"];

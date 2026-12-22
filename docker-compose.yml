@@ -22,9 +22,9 @@ services:
     ports:
       - "1521:1521"
     environment:
-      ORACLE_PASSWORD: changeme
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD} # set it in .env, see .env.example
       APP_USER: testapp
-      APP_USER_PASSWORD: changeme
+      APP_USER_PASSWORD: ${ORACLE_PASSWORD}
     volumes:
       - oracledata:/opt/oracle/oradata
     healthcheck:
