@@ -189,7 +189,8 @@ export interface ColumnProfile {
   dataType: string;
   totalCount: number;
   nullCount: number;
-  distinctCount: number;
+  /** Missing for types whose values are not counted. */
+  distinctCount?: number | null;
   minValue: string | null;
   maxValue: string | null;
   nullPercentage: number;

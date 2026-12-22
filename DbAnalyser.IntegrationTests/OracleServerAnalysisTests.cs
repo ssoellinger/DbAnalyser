@@ -1,3 +1,4 @@
+using System.Data;
 using DbAnalyser.Analyzers;
 using DbAnalyser.Providers.Oracle;
 using Oracle.ManagedDataAccess.Client;
@@ -53,6 +54,20 @@ public class OracleServerAnalysisTests : IAsyncLifetime
         Assert.Equal([parent.FullName], child.DependsOn);
         Assert.Equal([child.FullName], trigger.DependsOn);
         Assert.DoesNotContain(result.Relationships.ViewDependencies, d => d.ToSchema is "SYS" or "PUBLIC");
+    }
+
+    [OracleFact]
+    public async Task EnumerateDatabases_LeavesOutSchemasOfOracle()
+    {
+        var bundle = new OracleBundle();
+        await using var provider = await bundle.Factory.CreateAsync(_connectionString, CancellationToken.None);
+        var ofOracle = (await provider.ExecuteQueryAsync("SELECT USERNAME FROM ALL_USERS WHERE ORACLE_MAINTAINED = 'Y'"))
+            .Rows.Cast<DataRow>().Select(r => r[0].ToString()!);
+
+        var schemas = await bundle.ServerQueries.EnumerateDatabasesAsync(provider, CancellationToken.None);
+
+        Assert.Contains(Owner, schemas);
+        Assert.Empty(schemas.Intersect(ofOracle));
     }
 
     private async Task ExecuteAsync(string sql)

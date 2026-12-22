@@ -28,6 +28,8 @@ public class ColumnProfileLevelTests
     [InlineData("TIMESTAMP(6)", ColumnProfileLevel.MinMax)]
     [InlineData("TIMESTAMP(6) WITH TIME ZONE", ColumnProfileLevel.MinMax)]
     [InlineData("CLOB", ColumnProfileLevel.NullCount)]
+    [InlineData("BOOLEAN", ColumnProfileLevel.DistinctCount)]
+    [InlineData("JSON", ColumnProfileLevel.NullCount)]
     public void Oracle(string dataType, ColumnProfileLevel expected) =>
         Assert.Equal(expected, new OracleCatalogQueries().GetProfileLevel(dataType));
 }

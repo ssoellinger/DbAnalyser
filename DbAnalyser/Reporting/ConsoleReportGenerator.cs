@@ -335,7 +335,7 @@ public class ConsoleReportGenerator : IReportGenerator
                     Markup.Escape(col.ColumnName),
                     col.DataType,
                     nullPct,
-                    col.DistinctCount.ToString("N0"),
+                    col.DistinctCount?.ToString("N0") ?? "not available",
                     Markup.Escape(Truncate(col.MinValue, 30)),
                     Markup.Escape(Truncate(col.MaxValue, 30)));
             }

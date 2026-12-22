@@ -67,20 +67,13 @@ public class OracleProvider : IDbProvider
         return Task.CompletedTask;
     }
 
-    public async Task<DataTable> ExecuteQueryAsync(string sql, CancellationToken ct = default)
-    {
-        if (_connection is null)
-            throw new InvalidOperationException("Not connected. Call ConnectAsync first.");
+    /// <summary>Name of the query parameter that stands for the selected <see cref="Schema"/>.</summary>
+    internal const string SchemaParameter = "selected_schema";
 
-        await using var cmd = new OracleCommand(sql, _connection);
-        cmd.CommandTimeout = 300;
-        cmd.InitialLONGFetchSize = -1; // Fetch entire LONG columns (needed for ALL_VIEWS.TEXT etc.)
-
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        var table = new DataTable();
-        table.Load(reader);
-        return table;
-    }
+    public Task<DataTable> ExecuteQueryAsync(string sql, CancellationToken ct = default) =>
+        ExecuteQueryAsync(sql, Schema is not null && sql.Contains($":{SchemaParameter}")
+            ? new() { [SchemaParameter] = Schema }
+            : [], ct);
 
     public async Task<DataTable> ExecuteQueryAsync(string sql, Dictionary<string, object> parameters, CancellationToken ct = default)
     {
@@ -89,7 +82,7 @@ public class OracleProvider : IDbProvider
 
         await using var cmd = new OracleCommand(sql, _connection);
         cmd.CommandTimeout = 300;
-        cmd.InitialLONGFetchSize = -1;
+        cmd.InitialLONGFetchSize = -1; // Fetch entire LONG columns (needed for ALL_VIEWS.TEXT etc.)
         cmd.BindByName = true;
         foreach (var (key, value) in parameters)
             cmd.Parameters.Add(new OracleParameter(key, value));

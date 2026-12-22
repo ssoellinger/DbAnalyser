@@ -7,14 +7,10 @@ public class OracleServerQueries : IServerQueries
     public async Task<List<string>> EnumerateDatabasesAsync(IDbProvider provider, CancellationToken ct)
     {
         // Oracle "databases" are schemas — list accessible user schemas
-        var data = await provider.ExecuteQueryAsync("""
+        var data = await provider.ExecuteQueryAsync($"""
             SELECT USERNAME
             FROM ALL_USERS
-            WHERE USERNAME NOT IN ('SYS','SYSTEM','DBSNMP','OUTLN','DIP','ORACLE_OCM','APPQOSSYS',
-                'WMSYS','XDB','CTXSYS','ANONYMOUS','MDSYS','OLAPSYS','ORDDATA','ORDPLUGINS',
-                'ORDSYS','SI_INFORMTN_SCHEMA','LBACSYS','DVSYS','AUDSYS','GSMADMIN_INTERNAL',
-                'OJVMSYS','DVF','REMOTE_SCHEDULER_AGENT','DBSFWUSER','GSMCATUSER','GSMUSER',
-                'SYSBACKUP','SYSDG','SYSKM','SYSRAC','SYS$UMF','XS$NULL','GGSHAREDCAP')
+            WHERE USERNAME NOT IN ({OracleCatalogQueries.SystemSchemas})
             ORDER BY USERNAME
             """, ct);
 

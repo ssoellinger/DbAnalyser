@@ -423,7 +423,7 @@ public class HtmlReportGenerator : IReportGenerator
                 var nullClass = col.NullPercentage > 50 ? "error" : col.NullPercentage > 0 ? "warn" : "ok";
                 sb.AppendLine($"<tr><td>{E(col.ColumnName)}</td><td>{col.DataType}</td>");
                 sb.AppendLine($"<td class=\"{nullClass}\">{col.NullPercentage:F1}%</td>");
-                sb.AppendLine($"<td>{col.DistinctCount:N0}</td>");
+                sb.AppendLine($"<td>{col.DistinctCount?.ToString("N0") ?? "not available"}</td>");
                 sb.AppendLine($"<td>{E(Truncate(col.MinValue, 40))}</td>");
                 sb.AppendLine($"<td>{E(Truncate(col.MaxValue, 40))}</td></tr>");
             }

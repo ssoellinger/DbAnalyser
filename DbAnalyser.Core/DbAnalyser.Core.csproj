@@ -17,4 +17,8 @@
     <PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.26.401" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DbAnalyser.Tests" />
+  </ItemGroup>
+
 </Project>

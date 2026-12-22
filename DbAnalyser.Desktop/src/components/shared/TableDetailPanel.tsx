@@ -4,7 +4,7 @@ import { useStore } from '../../hooks/useStore';
 import { useCodeStore } from '../code/useCodeStore';
 import { generateTableDdl } from '../code/tableDdlGenerator';
 import { OBJECT_TYPE_COLORS } from '../../api/types';
-import { formatCount, formatSize } from '../indexing/indexFormat';
+import { formatCount, formatSize } from './formatNumbers';
 import type { ForeignKeyInfo } from '../../api/types';
 import { formatColumnType } from './formatColumnType';
 
@@ -359,7 +359,7 @@ export function TableDetailPanel() {
                           ? <span className="text-amber-400">{cp.nullPercentage.toFixed(1)}%</span>
                           : <span className="text-text-muted">0%</span>}
                       </td>
-                      <td className="py-0.5 text-right text-text-secondary">{cp.distinctCount.toLocaleString()}</td>
+                      <td className="py-0.5 text-right text-text-secondary">{formatCount(cp.distinctCount)}</td>
                       <td className="py-0.5 text-right text-text-muted truncate max-w-[60px]">{cp.minValue ?? '-'}</td>
                       <td className="py-0.5 text-right text-text-muted truncate max-w-[60px]">{cp.maxValue ?? '-'}</td>
                     </tr>

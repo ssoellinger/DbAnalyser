@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAnalyzer } from '../../hooks/useAnalyzer';
 import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
+import { formatCount } from '../shared/formatNumbers';
 import type { ColumnDef } from '../shared/tableFeatures';
 import type { TableProfile, ColumnProfile } from '../../api/types';
 
@@ -114,7 +115,7 @@ function TableProfileCard({ profile }: { profile: TableProfile }) {
     {
       header: 'Distinct',
       accessorKey: 'distinctCount',
-      cell: ({ getValue }) => (getValue() as number).toLocaleString(),
+      cell: ({ getValue }) => formatCount(getValue() as number | null | undefined),
     },
     { header: 'Min', accessorKey: 'minValue', cell: ({ getValue }) => truncate(getValue() as string | null) },
     { header: 'Max', accessorKey: 'maxValue', cell: ({ getValue }) => truncate(getValue() as string | null) },

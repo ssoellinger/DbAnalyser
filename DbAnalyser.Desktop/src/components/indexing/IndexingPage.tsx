@@ -6,7 +6,7 @@ import { DataTable } from '../shared/DataTable';
 import { AnalyzerLoader, RefreshButton } from '../shared/AnalyzerLoader';
 import type { ColumnDef } from '../shared/tableFeatures';
 import type { IndexRecommendation, IndexInventoryItem } from '../../api/types';
-import { formatCount, formatSize } from './indexFormat';
+import { formatCount, formatSize } from '../shared/formatNumbers';
 
 type Severity = 'error' | 'warning' | 'info';
 type Tab = 'inventory' | 'recommendations';

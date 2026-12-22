@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { formatCount, formatSize } from '../components/indexing/indexFormat';
+import { formatCount, formatSize } from '../components/shared/formatNumbers';
 
-describe('index numbers', () => {
+describe('numbers', () => {
   it('tells an unknown count from zero', () => {
     expect(formatCount(0)).toBe('0');
     expect(formatCount(null)).toBe('not available');

@@ -5,17 +5,15 @@ namespace DbAnalyser.Providers.Oracle;
 
 public class OracleCatalogQueries : ICatalogQueries
 {
-    // Oracle system schemas, plus PUBLIC (owner of public synonyms)
-    internal const string SystemSchemas = @"'SYS','SYSTEM','DBSNMP','OUTLN','DIP','ORACLE_OCM','APPQOSSYS',
-            'WMSYS','XDB','CTXSYS','ANONYMOUS','MDSYS','OLAPSYS','ORDDATA','ORDPLUGINS',
-            'ORDSYS','SI_INFORMTN_SCHEMA','LBACSYS','DVSYS','AUDSYS','GSMADMIN_INTERNAL',
-            'OJVMSYS','DVF','REMOTE_SCHEDULER_AGENT','DBSFWUSER','GSMCATUSER','GSMUSER',
-            'SYSBACKUP','SYSDG','SYSKM','SYSRAC','SYS$UMF','XS$NULL','GGSHAREDCAP','PUBLIC'";
+    /// <summary>Subquery for the schemas that belong to Oracle itself. PUBLIC owns the public synonyms but is not a user.</summary>
+    internal const string SystemSchemas =
+        "SELECT USERNAME FROM ALL_USERS WHERE ORACLE_MAINTAINED = 'Y' UNION ALL SELECT 'PUBLIC' FROM DUAL";
 
     /// <summary>Limits a query to the provider's selected schema, or to all non-system schemas if none is selected.</summary>
     internal static string SchemaFilter(IDbProvider provider, string ownerColumn)
-        => provider is OracleProvider { Schema: { } schema }
-            ? $"AND {ownerColumn} = '{schema.Replace("'", "''")}'"
+        => provider is OracleProvider { Schema: not null }
+            // A parameter, because Oracle prepares every new text again, which can take a second for catalog queries
+            ? $"AND {ownerColumn} = :{OracleProvider.SchemaParameter}"
             : $"AND {ownerColumn} NOT IN ({SystemSchemas})";
 
     private static string EscapeIdentifier(string name) => $"\"{name}\"";
@@ -446,6 +444,7 @@ public class OracleCatalogQueries : ICatalogQueries
             or "CHAR" or "NCHAR" or "VARCHAR2" or "NVARCHAR2"
             or "DATE" or "TIMESTAMP" or "TIMESTAMP WITH TIME ZONE" or "TIMESTAMP WITH LOCAL TIME ZONE"
             => ColumnProfileLevel.MinMax,
+        "BOOLEAN" => ColumnProfileLevel.DistinctCount,
         _ => ColumnProfileLevel.NullCount
     };
 
