@@ -121,7 +121,8 @@ public class OraclePerformanceQueries : IPerformanceQueries
         // Block counts per table (V$SEGMENT_STATISTICS) would also include Oracle's own maintenance,
         // so this looks at executed statements instead, without those of Oracle and of this application.
         var data = await TryQueryAsync(provider, $"""
-            SELECT TO_OWNER, TO_NAME, TO_TYPE, SUM(EXECUTIONS) AS EXECUTIONS, MAX(LAST_ACTIVE_TIME) AS LAST_USED
+            SELECT TO_OWNER, TO_NAME, TO_TYPE, SUM(EXECUTIONS) AS EXECUTIONS, MAX(LAST_ACTIVE_TIME) AS LAST_USED,
+                (SELECT COUNT(*) FROM ALL_MVIEWS m WHERE m.OWNER = TO_OWNER AND m.MVIEW_NAME = TO_NAME) AS IS_MVIEW
             FROM (
                 SELECT DISTINCT d.TO_OWNER, d.TO_NAME, d.TO_TYPE, s.SQL_ID, s.EXECUTIONS, s.LAST_ACTIVE_TIME
                 FROM V$OBJECT_DEPENDENCY d
@@ -146,7 +147,7 @@ public class OraclePerformanceQueries : IPerformanceQueries
             var lastUsed = r["LAST_USED"] is DBNull ? null : (DateTime?)Convert.ToDateTime(r["LAST_USED"]);
             return new TableUsageRow(r["TO_OWNER"].ToString()!, r["TO_NAME"].ToString()!, executions, 0, null, lastUsed, null)
             {
-                ObjectType = Convert.ToInt32(r["TO_TYPE"]) == 4 ? "View" : "Table",
+                ObjectType = Convert.ToInt32(r["TO_TYPE"]) == 4 || Convert.ToInt32(r["IS_MVIEW"]) > 0 ? "View" : "Table",
                 Evidence = $"Used by statements that ran {executions:N0} times, last at {lastUsed:yyyy-MM-dd HH:mm}"
             };
         }).ToList();

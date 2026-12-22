@@ -1,4 +1,5 @@
 using DbAnalyser.Analyzers;
+using Oracle.ManagedDataAccess.Client;
 
 namespace DbAnalyser.IntegrationTests;
 
@@ -12,6 +13,26 @@ public class OracleSchemaTests : OracleTestBase
                 NAME VARCHAR2(20) DEFAULT 'x',
                 NAME_UPPER VARCHAR2(20) GENERATED ALWAYS AS (UPPER(NAME)) VIRTUAL)
             """);
+    }
+
+    [OracleFact]
+    public async Task MaterializedViews_AreViewsWithTheirQuery()
+    {
+        // Needs a privilege that a normal user may not have
+        try { await ExecuteAsync($"CREATE MATERIALIZED VIEW {Prefix}_M AS SELECT NAME, COUNT(*) N FROM {Prefix}_T GROUP BY NAME"); }
+        catch (OracleException ex) when (ex.Number == 1031) { return; }
+        await ExecuteAsync($"CREATE VIEW {Prefix}_V AS SELECT N FROM {Prefix}_M");
+
+        var result = await AnalyzeAsync(new SchemaAnalyzer(), new RelationshipAnalyzer());
+
+        Assert.DoesNotContain(result.Schema!.Tables, t => t.TableName == $"{Prefix}_M");
+        var view = Assert.Single(result.Schema.Views, v => v.ViewName == $"{Prefix}_M");
+        Assert.Equal(["NAME", "N"], view.Columns.Select(c => c.Name));
+        Assert.StartsWith("CREATE MATERIALIZED VIEW", view.Definition);
+        Assert.Contains("GROUP BY NAME", view.Definition);
+
+        Assert.Contains(result.Relationships!.ViewDependencies, d => d.FromName == $"{Prefix}_M" && d.FromType == "View" && d.ToName == $"{Prefix}_T");
+        Assert.Contains(result.Relationships.ViewDependencies, d => d.FromName == $"{Prefix}_V" && d.ToType == "View" && d.ToName == $"{Prefix}_M");
     }
 
     [OracleFact]

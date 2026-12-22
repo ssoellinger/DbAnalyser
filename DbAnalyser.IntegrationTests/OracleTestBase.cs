@@ -54,11 +54,13 @@ public abstract class OracleTestBase : IAsyncLifetime
         return result;
     }
 
+    /// <summary>A pool of its own for test setup, so that the schema chosen by tested queries doesn't carry over.</summary>
+    internal static string WithOwnPool(string connectionString) =>
+        new OracleConnectionStringBuilder(connectionString) { ConnectionTimeout = 20 }.ConnectionString;
+
     protected async Task ExecuteAsync(string sql)
     {
-        // A pool of its own, so that settings of the tested connections don't carry over
-        await using var conn = new OracleConnection(
-            new OracleConnectionStringBuilder(ConnectionString) { ConnectionTimeout = 20 }.ConnectionString);
+        await using var conn = new OracleConnection(WithOwnPool(ConnectionString));
         await conn.OpenAsync();
         await using var cmd = new OracleCommand(sql.ReplaceLineEndings("\n"), conn);
         await cmd.ExecuteNonQueryAsync();

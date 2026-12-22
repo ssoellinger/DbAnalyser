@@ -26,7 +26,8 @@ public class OracleCatalogQueries : ICatalogQueries
             SELECT
                 t.OWNER AS SchemaName,
                 t.TABLE_NAME AS TableName,
-                ao.OBJECT_TYPE AS ObjectType,
+                CASE WHEN EXISTS (SELECT 1 FROM ALL_MVIEWS m WHERE m.OWNER = t.OWNER AND m.MVIEW_NAME = t.TABLE_NAME)
+                    THEN 'VIEW' ELSE ao.OBJECT_TYPE END AS ObjectType, -- a materialized view is also listed as a table
                 t.COLUMN_NAME AS ColumnName,
                 t.DATA_TYPE AS DataType,
                 t.DATA_LENGTH AS MaxLength,
@@ -146,6 +147,19 @@ public class OracleCatalogQueries : ICatalogQueries
             ORDER BY v.OWNER, v.VIEW_NAME
             """, ct);
 
+        // The query is a LONG, which cannot be combined with the other views in SQL
+        var materialized = await provider.ExecuteQueryAsync($"""
+            SELECT m.OWNER, m.MVIEW_NAME, m.QUERY
+            FROM ALL_MVIEWS m
+            WHERE 1=1
+            {SchemaFilter(provider, "m.OWNER")}
+            ORDER BY m.OWNER, m.MVIEW_NAME
+            """, ct);
+        var materializedViews = materialized.Rows.Cast<DataRow>().Select(r => new ViewRow(
+            Schema: r["OWNER"].ToString()!,
+            Name: r["MVIEW_NAME"].ToString()!,
+            Definition: $"CREATE MATERIALIZED VIEW \"{r["OWNER"]}\".\"{r["MVIEW_NAME"]}\" AS\n{r["QUERY"].ToString()?.Trim()}"));
+
         return data.Rows.Cast<DataRow>().Select(r => {
             var schema = r["SchemaName"].ToString()!;
             var name = r["ViewName"].ToString()!;
@@ -154,7 +168,7 @@ public class OracleCatalogQueries : ICatalogQueries
                 ? $"-- No definition available for {schema}.{name}"
                 : $"CREATE OR REPLACE VIEW \"{schema}\".\"{name}\" AS\n{body}";
             return new ViewRow(Schema: schema, Name: name, Definition: definition);
-        }).ToList();
+        }).Concat(materializedViews).ToList();
     }
 
     public async Task<List<StoredProcRow>> GetStoredProceduresAsync(IDbProvider provider, CancellationToken ct)
@@ -317,7 +331,8 @@ public class OracleCatalogQueries : ICatalogQueries
                 d.TYPE AS FromType,
                 d.REFERENCED_OWNER AS ToSchema,
                 d.REFERENCED_NAME AS ToName,
-                d.REFERENCED_TYPE AS ToType
+                CASE WHEN EXISTS (SELECT 1 FROM ALL_MVIEWS m WHERE m.OWNER = d.REFERENCED_OWNER AND m.MVIEW_NAME = d.REFERENCED_NAME)
+                    THEN 'MATERIALIZED VIEW' ELSE d.REFERENCED_TYPE END AS ToType
             FROM ALL_DEPENDENCIES d
             WHERE (d.REFERENCED_OWNER != d.OWNER OR d.REFERENCED_NAME != d.NAME)
             AND d.REFERENCED_OWNER NOT IN ({SystemSchemas})
@@ -345,6 +360,7 @@ public class OracleCatalogQueries : ICatalogQueries
     {
         "TABLE" => "Table",
         "VIEW" => "View",
+        "MATERIALIZED VIEW" => "View",
         "PROCEDURE" => "Procedure",
         "FUNCTION" => "Function",
         "TRIGGER" => "Trigger",

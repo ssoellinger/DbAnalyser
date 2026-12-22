@@ -59,7 +59,7 @@ public class OracleProfilingTests : IAsyncLifetime
 
     private async Task ExecuteAsync(string sql)
     {
-        await using var conn = new OracleConnection(_connectionString);
+        await using var conn = new OracleConnection(OracleTestBase.WithOwnPool(_connectionString));
         await conn.OpenAsync();
         await using var cmd = new OracleCommand(sql, conn);
         await cmd.ExecuteNonQueryAsync();
