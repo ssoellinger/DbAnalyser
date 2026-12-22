@@ -42,7 +42,7 @@ public static class AnalysisEndpoints
             catch (Exception ex)
             {
                 logger.LogError(ex, "Analysis failed for session {SessionId}", request.SessionId);
-                return Results.BadRequest(new { error = "Analysis failed. Please try again." });
+                return Results.BadRequest(new { error = AnalysisErrors.Describe(ex) });
             }
         });
 
@@ -69,7 +69,7 @@ public static class AnalysisEndpoints
             catch (Exception ex)
             {
                 logger.LogError(ex, "Analyzer {Analyzer} failed for session {SessionId}", analyzer, sessionId);
-                return Results.BadRequest(new { error = "Analysis failed. Please try again." });
+                return Results.BadRequest(new { error = AnalysisErrors.Describe(ex) });
             }
         });
 
