@@ -49,6 +49,7 @@ export function generateTableDdl(table: TableInfo): string {
 }
 
 export function generateJobDdl(job: JobInfo): string {
+  if (job.definition) return job.definition;
   const lines: string[] = [];
 
   lines.push(`-- SQL Server Agent Job: ${job.jobName}`);

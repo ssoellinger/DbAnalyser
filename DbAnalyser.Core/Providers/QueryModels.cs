@@ -45,7 +45,7 @@ public record UdtRow(
 
 public record JobRow(
     string JobName, string Description, bool IsEnabled,
-    List<JobStepRow> Steps, DateTime? LastRunDate, string? ScheduleDescription);
+    List<JobStepRow> Steps, DateTime? LastRunDate, string? ScheduleDescription, string? Definition = null);
 
 public record JobStepRow(
     int StepId, string StepName, string SubsystemType,

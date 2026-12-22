@@ -1,4 +1,5 @@
 using DbAnalyser.Analyzers;
+using DbAnalyser.Providers.Oracle;
 using Oracle.ManagedDataAccess.Client;
 
 namespace DbAnalyser.IntegrationTests;
@@ -51,6 +52,37 @@ public class OracleSchemaTests : OracleTestBase
         Assert.Contains("RETURN STREET", types['O'].Definition);
         Assert.Equal(($"table of {Owner}.{Prefix}_O", true), (types['L'].BaseType, types['L'].IsTableType));
         Assert.Equal(("varray(5) of VARCHAR2", 10), (types['A'].BaseType, types['A'].MaxLength));
+    }
+
+    [OracleFact]
+    public async Task Jobs_AreListedAndLinkedToWhatTheyRun()
+    {
+        await ExecuteAsync($"CREATE PROCEDURE {Prefix}_P AS BEGIN NULL; END;");
+        try
+        {
+            await ExecuteAsync($"BEGIN DBMS_SCHEDULER.CREATE_JOB('{Prefix}_J', 'STORED_PROCEDURE', '{Prefix}_P', repeat_interval => 'FREQ=YEARLY;BYDATE=0101', comments => 'It''s yearly'); END;");
+        }
+        catch (OracleException ex) when (ex.Number == 27486) { return; } // needs a privilege that a normal user may not have
+
+        await ExecuteAsync($"BEGIN DBMS_SCHEDULER.CREATE_JOB('{Prefix}_B', 'PLSQL_BLOCK', 'BEGIN {Owner}.{Prefix}_P(); END;', start_date => TIMESTAMP '2090-01-02 03:04:05 +01:00'); END;");
+
+        var result = await AnalyzeAsync(new SchemaAnalyzer(), new RelationshipAnalyzer());
+
+        var job = Assert.Single(result.Schema!.Jobs, j => j.JobName == $"{Prefix}_J");
+        Assert.Equal(("It's yearly", false, "FREQ=YEARLY;BYDATE=0101"), (job.Description, job.IsEnabled, job.ScheduleDescription));
+        Assert.Equal($"{Prefix}_P", Assert.Single(job.Steps).Command);
+        foreach (var name in new[] { "J", "B" })
+            Assert.Contains(result.Relationships!.ViewDependencies, d => d.FromName == $"{Prefix}_{name}" && d.ToName == $"{Prefix}_P");
+
+        // The generated script must recreate the job
+        foreach (var name in new[] { $"{Prefix}_J", $"{Prefix}_B" })
+        {
+            var definition = result.Schema.Jobs.Single(j => j.JobName == name).Definition!;
+            await ExecuteAsync($"BEGIN DBMS_SCHEDULER.DROP_JOB('{name}'); END;");
+            await ExecuteAsync(OracleStatement.Normalize(definition));
+            var recreated = (await AnalyzeAsync(new SchemaAnalyzer())).Schema!.Jobs.Single(j => j.JobName == name);
+            Assert.Equal(definition, recreated.Definition);
+        }
     }
 
     [OracleFact]

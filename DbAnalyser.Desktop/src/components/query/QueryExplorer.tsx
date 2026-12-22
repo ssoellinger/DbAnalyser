@@ -105,7 +105,12 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
       )}
       {item.type === 'Job' && (
         <>
-          <MenuItem label="EXEC (sp_start_job)" onClick={() => { onAction(`EXEC msdb.dbo.sp_start_job @job_name = '${item.label}';\n`, db); onClose(); }} />
+          <MenuItem label={providerType === 'oracle' ? 'Run job' : 'EXEC (sp_start_job)'} onClick={() => {
+            onAction(providerType === 'oracle'
+              ? `BEGIN DBMS_SCHEDULER.RUN_JOB('${ref2}'); END;\n/\n`
+              : `EXEC msdb.dbo.sp_start_job @job_name = '${item.label}';\n`, db);
+            onClose();
+          }} />
           <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
         </>
       )}
@@ -235,7 +240,7 @@ export function QueryExplorer({ onInsertText, onOpenInNewTab }: QueryExplorerPro
       list.push({
         fullName: j.jobName,
         label: j.jobName,
-        schemaName: '',
+        schemaName: providerType === 'oracle' ? j.steps[0]?.databaseName ?? '' : '',
         type: 'Job',
         columns: [],
         definition: generateJobDdl(j),
@@ -243,7 +248,7 @@ export function QueryExplorer({ onInsertText, onOpenInNewTab }: QueryExplorerPro
     }
 
     return list.sort((a, b) => a.fullName.localeCompare(b.fullName));
-  }, [schema]);
+  }, [schema, providerType]);
 
   // Filter
   const filtered = useMemo(() => {

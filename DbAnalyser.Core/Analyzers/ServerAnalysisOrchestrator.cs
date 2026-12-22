@@ -142,7 +142,7 @@ public class ServerAnalysisOrchestrator
     private static void MergeResult(AnalysisResult merged, AnalysisResult dbResult, string dbName, bool databasesAreSchemas)
     {
         // When databases are schemas, an object's schema already says which database it belongs to
-        string DatabaseOf(string schemaName) => databasesAreSchemas ? schemaName : dbName;
+        string DatabaseOf(string schemaName) => databasesAreSchemas && schemaName != "job" ? schemaName : dbName;
         string Qualify(string name) => QualifyName(name, DatabaseOf(name.Split('.')[0]));
 
         // Schema

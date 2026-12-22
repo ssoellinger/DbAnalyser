@@ -643,7 +643,9 @@ public partial class RelationshipAnalyzer : IAnalyzer
                 if (string.IsNullOrWhiteSpace(step.Command)) continue;
 
                 var refs = ExtractTableReferences(step.Command, knownObjects, currentDb);
-                var execRefs = ExtractExecReferences(step.Command, knownObjects);
+                var execRefs = step.SubsystemType is "STORED_PROCEDURE" or "PLSQL_BLOCK"
+                    ? ExtractPlSqlCalls(step.Command, knownObjects)
+                    : ExtractExecReferences(step.Command, knownObjects);
                 foreach (var (refSchema, refName, refType, refDb, via) in refs.Concat(execRefs))
                 {
                     result.Add(new ObjectDependency(
@@ -694,6 +696,32 @@ public partial class RelationshipAnalyzer : IAnalyzer
 
         return found;
     }
+
+    /// <summary>PL/SQL calls a procedure just by its name, which may be part of a package or qualified by a schema.</summary>
+    private static HashSet<(string Schema, string Name, string Type, string? Database, string Via)> ExtractPlSqlCalls(
+        string command,
+        Dictionary<string, (string Schema, string Name, string Type)> knownObjects)
+    {
+        var found = new HashSet<(string Schema, string Name, string Type, string? Database, string Via)>();
+
+        foreach (Match match in PlSqlNameRegex().Matches(command))
+        {
+            var parts = match.Value.Replace("\"", "").Split('.');
+            // Longest first: SCHEMA.PACKAGE.MEMBER, then PACKAGE.MEMBER, then PACKAGE
+            for (var length = parts.Length; length > 0; length--)
+            {
+                if (!knownObjects.TryGetValue(string.Join('.', parts.Take(length)), out var obj)) continue;
+                if (obj.Type is "Procedure" or "Function")
+                    found.Add((obj.Schema, obj.Name, obj.Type, null, "SQL: PL/SQL call"));
+                break;
+            }
+        }
+
+        return found;
+    }
+
+    [GeneratedRegex("""(?<![\w$#".])("[^"]+"|[A-Za-z][\w$#]*)(\.("[^"]+"|[A-Za-z][\w$#]*))*""")]
+    private static partial Regex PlSqlNameRegex();
 
     private static List<string> ExtractStringLiterals(string sql)
     {

@@ -131,7 +131,7 @@ public class SchemaAnalyzer : IAnalyzer
             r.JobName, r.Description, r.IsEnabled,
             r.Steps.Select(s => new JobStepInfo(
                 s.StepId, s.StepName, s.SubsystemType, s.DatabaseName, s.Command)).ToList(),
-            r.LastRunDate, r.ScheduleDescription)).ToList();
+            r.LastRunDate, r.ScheduleDescription, r.Definition)).ToList();
 
         result.Schema = schema;
     }

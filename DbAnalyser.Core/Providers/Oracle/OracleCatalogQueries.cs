@@ -337,10 +337,57 @@ public class OracleCatalogQueries : ICatalogQueries
         }).ToList();
     }
 
-    public Task<List<JobRow>> GetJobsAsync(IDbProvider provider, string databaseName, CancellationToken ct)
+    public async Task<List<JobRow>> GetJobsAsync(IDbProvider provider, string databaseName, CancellationToken ct)
     {
-        // MVP: return empty — DBMS_SCHEDULER requires DBA privileges
-        return Task.FromResult(new List<JobRow>());
+        // A job either says itself what to run and when, or refers to a program and a schedule
+        var data = await provider.ExecuteQueryAsync($"""
+            SELECT j.OWNER, j.JOB_NAME, j.COMMENTS, j.ENABLED,
+                NVL(j.JOB_TYPE, p.PROGRAM_TYPE) AS ACTION_TYPE,
+                NVL(j.JOB_ACTION, p.PROGRAM_ACTION) AS ACTION,
+                NVL(j.REPEAT_INTERVAL, s.REPEAT_INTERVAL) AS REPEAT_INTERVAL,
+                TO_CHAR(j.START_DATE, 'YYYY-MM-DD HH24:MI:SS TZR') AS START_DATE,
+                CAST(j.LAST_START_DATE AS DATE) AS LAST_RUN
+            FROM ALL_SCHEDULER_JOBS j
+            LEFT JOIN ALL_SCHEDULER_PROGRAMS p ON p.OWNER = j.PROGRAM_OWNER AND p.PROGRAM_NAME = j.PROGRAM_NAME
+            LEFT JOIN ALL_SCHEDULER_SCHEDULES s ON s.OWNER = j.SCHEDULE_OWNER AND s.SCHEDULE_NAME = j.SCHEDULE_NAME
+            WHERE 1=1
+            {SchemaFilter(provider, "j.OWNER")}
+            ORDER BY j.OWNER, j.JOB_NAME
+            """, ct);
+
+        return data.Rows.Cast<DataRow>().Select(r =>
+        {
+            var owner = r["OWNER"].ToString()!;
+            var name = r["JOB_NAME"].ToString()!;
+            var type = r["ACTION_TYPE"].ToString()!;
+            var action = r["ACTION"].ToString()!;
+            var comments = r["COMMENTS"].ToString()!;
+            var enabled = r["ENABLED"].ToString() == "TRUE";
+            var repeat = r["REPEAT_INTERVAL"] as string;
+            var start = r["START_DATE"] as string;
+
+            static string Quote(string text) => $"'{text.Replace("'", "''")}'";
+            var arguments = new List<string>
+            {
+                $"job_name => {Quote($"\"{owner}\".\"{name}\"")}",
+                $"job_type => {Quote(type)}",
+                $"job_action => {Quote(action)}",
+                // Always given, because without them Oracle cannot tell which CREATE_JOB is meant
+                $"start_date => {(start is null ? "NULL" : $"TO_TIMESTAMP_TZ({Quote(start)}, 'YYYY-MM-DD HH24:MI:SS TZR')")}",
+                $"repeat_interval => {(repeat is null ? "NULL" : Quote(repeat))}"
+            };
+            if (comments.Length > 0) arguments.Add($"comments => {Quote(comments)}");
+            arguments.Add($"enabled => {(enabled ? "TRUE" : "FALSE")}");
+
+            return new JobRow(
+                JobName: name,
+                Description: comments,
+                IsEnabled: enabled,
+                Steps: [new JobStepRow(1, name, type, owner, action)],
+                LastRunDate: r["LAST_RUN"] is DBNull ? null : Convert.ToDateTime(r["LAST_RUN"]),
+                ScheduleDescription: repeat ?? (start is null ? null : $"once, {start}"),
+                Definition: $"BEGIN\n    DBMS_SCHEDULER.CREATE_JOB(\n        {string.Join(",\n        ", arguments)});\nEND;\n/\n");
+        }).ToList();
     }
 
     public async Task<List<ObjectDependencyRow>> GetObjectDependenciesAsync(IDbProvider provider, CancellationToken ct)

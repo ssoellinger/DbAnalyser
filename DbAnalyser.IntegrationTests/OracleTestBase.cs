@@ -21,6 +21,9 @@ public abstract class OracleTestBase : IAsyncLifetime
 
     public virtual async Task DisposeAsync() => await ExecuteAsync($"""
         BEGIN
+            FOR j IN (SELECT job_name FROM user_scheduler_jobs WHERE job_name LIKE '{Prefix}%') LOOP
+                DBMS_SCHEDULER.DROP_JOB(j.job_name, force => TRUE);
+            END LOOP;
             FOR o IN (SELECT object_type, object_name FROM user_objects
                       WHERE object_name LIKE '{Prefix}%'
                         AND object_type IN ('MATERIALIZED VIEW', 'VIEW', 'TABLE', 'PACKAGE', 'PROCEDURE', 'FUNCTION', 'TYPE', 'SEQUENCE')

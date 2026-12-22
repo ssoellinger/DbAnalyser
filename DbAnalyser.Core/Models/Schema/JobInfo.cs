@@ -6,7 +6,8 @@ public record JobInfo(
     bool IsEnabled,
     List<JobStepInfo> Steps,
     DateTime? LastRunDate,
-    string? ScheduleDescription);
+    string? ScheduleDescription,
+    string? Definition = null);
 
 public record JobStepInfo(
     int StepId,

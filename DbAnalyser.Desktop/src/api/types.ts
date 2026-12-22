@@ -162,6 +162,7 @@ export interface JobInfo {
   steps: JobStepInfo[];
   lastRunDate: string | null;
   scheduleDescription: string | null;
+  definition?: string | null;
 }
 
 export interface JobStepInfo {
