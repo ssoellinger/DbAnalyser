@@ -29,6 +29,8 @@ export default defineConfig({
       '@microsoft/signalr',
       'sql-formatter',
       'recharts',
+      'three',
+      '3d-force-graph',
     ],
   },
 });

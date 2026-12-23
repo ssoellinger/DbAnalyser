@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useStore } from './hooks/useStore';
 import { AppShell } from './components/layout/AppShell';
@@ -18,6 +19,9 @@ import { CodeSearchPage } from './components/code/CodeSearchPage';
 import { QueryPage } from './components/query/QueryPage';
 import { DependencyExplorerPage } from './components/dependencies/DependencyExplorerPage';
 
+// Loads the 3D library only when it is needed
+const Dependency3DPage = lazy(() => import('./components/dependencies/Dependency3DPage'));
+
 export default function App() {
   const sessionId = useStore((s) => s.sessionId);
 
@@ -32,6 +36,7 @@ export default function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/dependencies" element={<DependenciesPage />} />
         <Route path="/dep-explorer" element={<DependencyExplorerPage />} />
+        <Route path="/dep-3d" element={<Suspense fallback={<p className="text-text-muted">Loading 3D view...</p>}><Dependency3DPage /></Suspense>} />
         <Route path="/erd" element={<ErdPage />} />
         <Route path="/lineage" element={<LineagePage />} />
         <Route path="/schema" element={<SchemaPage />} />

@@ -10,6 +10,7 @@ const NAV_ITEMS: { path: string; label: string; icon: string; analyzer?: Analyze
   { path: '/code', label: 'Code', icon: '{ }', analyzer: 'schema' },
   { path: '/dependencies', label: 'Dependencies', icon: '⊶', analyzer: 'relationships' },
   { path: '/dep-explorer', label: 'Dep Explorer', icon: '⊛', analyzer: 'relationships' },
+  { path: '/dep-3d', label: '3D Explorer', icon: '◈', analyzer: 'relationships' },
   { path: '/erd', label: 'ERD', icon: '⊡', analyzer: 'schema' },
   { path: '/lineage', label: 'Lineage', icon: '⇢', analyzer: 'relationships' },
   { path: '/schema', label: 'Schema', icon: '⊟', analyzer: 'schema' },
