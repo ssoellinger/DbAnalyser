@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useStore } from './hooks/useStore';
 import { AppShell } from './components/layout/AppShell';
+import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import { ConnectionPage } from './components/connect/ConnectionPage';
 import { DashboardPage } from './components/dashboard/DashboardPage';
 import { DependenciesPage } from './components/dependencies/DependenciesPage';
@@ -24,6 +25,7 @@ const Dependency3DPage = lazy(() => import('./components/dependencies/Dependency
 
 export default function App() {
   const sessionId = useStore((s) => s.sessionId);
+  const { pathname } = useLocation();
 
   if (!sessionId) {
     return <ConnectionPage />;
@@ -31,6 +33,7 @@ export default function App() {
 
   return (
     <AppShell>
+      <ErrorBoundary resetKey={pathname}>
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
@@ -50,6 +53,7 @@ export default function App() {
         <Route path="/query" element={<QueryPage />} />
         <Route path="/ai" element={<AiPage />} />
       </Routes>
+      </ErrorBoundary>
     </AppShell>
   );
 }

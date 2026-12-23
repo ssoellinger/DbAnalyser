@@ -52,7 +52,7 @@ export function QueryToolbar({
   fontSize, onSetFontSize,
 }: QueryToolbarProps) {
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-b border-border overflow-x-auto scrollbar-none flex-shrink-0">
+    <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-b border-border flex-wrap flex-shrink-0">
       {onToggleExplorer && (
         <button onClick={onToggleExplorer}
           className={`px-2 py-1 text-xs rounded border transition-colors ${showExplorer ? 'border-accent text-accent bg-accent/10' : 'border-border text-text-secondary hover:text-text-primary hover:bg-bg-hover'}`}

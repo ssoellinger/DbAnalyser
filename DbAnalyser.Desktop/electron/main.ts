@@ -5,6 +5,7 @@ import fs from 'fs';
 import net from 'net';
 import { randomBytes } from 'crypto';
 import log from 'electron-log/main';
+import { readAnthropicStream, readOpenAiStream } from './aiStream';
 
 // Configure electron-log
 log.transports.file.maxSize = 5 * 1024 * 1024; // 5MB
@@ -206,7 +207,9 @@ ipcMain.handle('dialog-open-file', async () => {
 // ── AI Config persistence ──────────────────────────────────────────────────
 
 const AI_CONFIG_FILE = 'ai-config.json';
-const AI_KEY_STORAGE_KEY = 'ai-api-key';
+/** No longer offered by Anthropic, but it was the default and is saved in many settings. */
+const RETIRED_AI_MODEL = 'claude-sonnet-4-20250514';
+const DEFAULT_AI_MODEL = 'claude-sonnet-5-6';
 
 function getAiConfigPath(): string {
   return path.join(app.getPath('userData'), AI_CONFIG_FILE);
@@ -226,6 +229,7 @@ ipcMain.handle('ai-get-config', () => {
       }
     }
     delete raw._encryptedKey;
+    if (raw.model === RETIRED_AI_MODEL) raw.model = DEFAULT_AI_MODEL;
     return raw;
   } catch (e) {
     log.error('Failed to read AI config:', e);
@@ -272,7 +276,7 @@ async function streamAnthropicChat(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 4096,
+      max_tokens: 64_000, // the model's thinking counts too
       system: systemPrompt,
       messages,
       stream: true,
@@ -285,30 +289,7 @@ async function streamAnthropicChat(
     throw new Error(`Anthropic API error ${res.status}: ${body}`);
   }
 
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue;
-      const jsonStr = line.slice(6).trim();
-      if (!jsonStr) continue;
-      try {
-        const event = JSON.parse(jsonStr);
-        if (event.type === 'content_block_delta' && event.delta?.text) {
-          sendAiChunk({ text: event.delta.text });
-        }
-      } catch { /* skip malformed JSON */ }
-    }
-  }
+  await readAnthropicStream(res.body!, (text) => sendAiChunk({ text }));
 }
 
 async function streamOpenAiChat(
@@ -338,30 +319,7 @@ async function streamOpenAiChat(
     throw new Error(`OpenAI-compatible API error ${res.status}: ${body}`);
   }
 
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue;
-      const jsonStr = line.slice(6).trim();
-      if (jsonStr === '[DONE]') continue;
-      if (!jsonStr) continue;
-      try {
-        const event = JSON.parse(jsonStr);
-        const content = event.choices?.[0]?.delta?.content;
-        if (content) sendAiChunk({ text: content });
-      } catch { /* skip malformed JSON */ }
-    }
-  }
+  await readOpenAiStream(res.body!, (text) => sendAiChunk({ text }));
 }
 
 ipcMain.handle('ai-chat', async (
@@ -374,8 +332,8 @@ ipcMain.handle('ai-chat', async (
   if (aiAbortController) {
     aiAbortController.abort();
   }
-  aiAbortController = new AbortController();
-  const { signal } = aiAbortController;
+  const controller = aiAbortController = new AbortController();
+  const { signal } = controller;
 
   try {
     if (config.type === 'anthropic') {
@@ -385,6 +343,8 @@ ipcMain.handle('ai-chat', async (
     }
     sendAiChunk({ done: true });
   } catch (e: unknown) {
+    // A newer request has taken over, which must not be ended by this one
+    if (aiAbortController && aiAbortController !== controller) return;
     if ((e as Error).name === 'AbortError') {
       sendAiChunk({ done: true });
     } else {
@@ -393,7 +353,7 @@ ipcMain.handle('ai-chat', async (
       sendAiChunk({ error: msg });
     }
   } finally {
-    aiAbortController = null;
+    if (aiAbortController === controller) aiAbortController = null;
   }
 });
 

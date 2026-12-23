@@ -10,6 +10,8 @@ export interface ConnectionHistoryEntry {
   authMode: 'windows' | 'sql';
   providerType: string;
   timestamp: string;
+  /** Missing in entries of older versions, which always trusted the certificate. */
+  trustCertificate?: boolean;
   encryptedUsername?: string;
   encryptedPassword?: string;
 }
@@ -44,7 +46,6 @@ interface AppState {
 
   // Analysis
   result: AnalysisResult | null;
-  isAnalyzing: boolean;
   progress: AnalysisProgress | null;
 
   // Per-analyzer status
@@ -80,7 +81,6 @@ interface AppState {
   setConnecting: (isConnecting: boolean) => void;
   setConnected: (sessionId: string, databaseName: string | null, isServerMode?: boolean, serverName?: string | null, providerType?: string) => void;
   setConnectionError: (error: string | null) => void;
-  setAnalyzing: (isAnalyzing: boolean) => void;
   setProgress: (progress: AnalysisProgress | null) => void;
   setResult: (result: AnalysisResult) => void;
   mergeResult: (incoming: AnalysisResult) => void;
@@ -94,7 +94,7 @@ interface AppState {
   closeDetailPanel: () => void;
   setAiPendingPrompt: (prompt: string | null) => void;
   toggleAiExplain: () => void;
-  addToHistory: (fields: { server: string; port: string; database: string; authMode: 'windows' | 'sql'; username: string; password: string }, providerType: string) => Promise<void>;
+  addToHistory: (fields: { server: string; port: string; database: string; authMode: 'windows' | 'sql'; username: string; password: string; trustCertificate?: boolean }, providerType: string) => Promise<void>;
   loadHistory: () => void;
 }
 
@@ -107,7 +107,6 @@ export const useStore = create<AppState>((set, get) => ({
   isConnecting: false,
   connectionError: null,
   result: null,
-  isAnalyzing: false,
   progress: null,
   analyzerStatus: { schema: 'idle', profiling: 'idle', relationships: 'idle', quality: 'idle', usage: 'idle', indexing: 'idle' },
   analyzerErrors: {},
@@ -160,13 +159,11 @@ export const useStore = create<AppState>((set, get) => ({
     set({ sessionId, databaseName, isServerMode, serverName, providerType, isConnecting: false, connectionError: null, aiExplainEnabled, transaction: null });
   },
   setConnectionError: (error) => set({ connectionError: error, isConnecting: false }),
-  setAnalyzing: (isAnalyzing) => set({ isAnalyzing }),
   setProgress: (progress) => set({ progress }),
 
   setResult: (result) =>
     set({
       result,
-      isAnalyzing: false,
       progress: null,
       analyzerStatus: analyzerStatusFromResult(result),
     }),
@@ -186,15 +183,18 @@ export const useStore = create<AppState>((set, get) => ({
       indexInventory: incoming.indexInventory ?? existing.indexInventory,
       isServerMode: incoming.isServerMode || existing.isServerMode,
       databases: incoming.databases?.length ? incoming.databases : existing.databases,
-      failedDatabases: incoming.failedDatabases?.length ? incoming.failedDatabases : existing.failedDatabases,
+      failedDatabases: incoming.failedDatabases ?? existing.failedDatabases,
     } : incoming;
     const newStatus = analyzerStatusFromResult(merged);
     const currentStatus = get().analyzerStatus;
     const controllers = get().analyzerAbortControllers;
-    // Preserve 'loading' only for analyzers that still have an active request
+    // Keep 'loading' only for analyzers that still have an active request. One that failed or was cancelled
+    // stays so, because an idle one would start again by itself
     for (const key of ALL_ANALYZERS) {
       if (currentStatus[key] === 'loading' && controllers[key] != null) {
         newStatus[key] = 'loading';
+      } else if (currentStatus[key] === 'error' && newStatus[key] === 'idle') {
+        newStatus[key] = 'error';
       }
     }
     set({
@@ -228,10 +228,11 @@ export const useStore = create<AppState>((set, get) => ({
       get().mergeResult(result);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        // Only reset to idle if no newer request has replaced this one
+        // Not if a newer request has replaced this one. An idle analyzer would start again by itself
         if (get().analyzerAbortControllers[name] === controller) {
           set((s) => ({
-            analyzerStatus: { ...s.analyzerStatus, [name]: 'idle' as AnalyzerStatus },
+            analyzerStatus: { ...s.analyzerStatus, [name]: (s.result && analyzerStatusFromResult(s.result)[name] === 'loaded' ? 'loaded' : 'error') as AnalyzerStatus },
+            analyzerErrors: { ...s.analyzerErrors, [name]: 'Cancelled.' },
             analyzerAbortControllers: { ...s.analyzerAbortControllers, [name]: null },
             progress: null,
           }));
@@ -271,7 +272,6 @@ export const useStore = create<AppState>((set, get) => ({
       isConnecting: false,
       connectionError: null,
       result: data.result,
-      isAnalyzing: false,
       progress: null,
       analyzerStatus: data.metadata.analyzerStatus,
       analyzerErrors: {},
@@ -342,12 +342,13 @@ export const useStore = create<AppState>((set, get) => ({
       authMode: fields.authMode,
       providerType,
       timestamp: new Date().toISOString(),
+      trustCertificate: fields.trustCertificate,
       encryptedUsername,
       encryptedPassword,
     };
-    const dedupeKey = `${entry.server}|${entry.database}|${entry.providerType}|${entry.authMode}`;
+    const dedupeKey = `${entry.server}|${entry.port}|${entry.database}|${entry.providerType}|${entry.authMode}`;
     const history = [entry, ...get().connectionHistory.filter(
-      (h) => `${h.server}|${h.database}|${h.providerType}|${h.authMode}` !== dedupeKey
+      (h) => `${h.server}|${h.port}|${h.database}|${h.providerType}|${h.authMode}` !== dedupeKey
     )];
     set({ connectionHistory: history });
     try {

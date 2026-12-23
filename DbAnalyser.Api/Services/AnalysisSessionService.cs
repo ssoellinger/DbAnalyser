@@ -508,7 +508,7 @@ public class AnalysisSessionService : IAsyncDisposable
         if (incoming.IndexRecommendations is not null) existing.IndexRecommendations = incoming.IndexRecommendations;
         if (incoming.IndexInventory is not null) existing.IndexInventory = incoming.IndexInventory;
         if (incoming.Databases?.Count > 0) existing.Databases = incoming.Databases;
-        if (incoming.FailedDatabases?.Count > 0) existing.FailedDatabases = incoming.FailedDatabases;
+        existing.FailedDatabases = incoming.FailedDatabases; // those that work again are left out
     }
 
     /// <summary>Merge results from a single-DB analysis into the session's aggregate result.</summary>

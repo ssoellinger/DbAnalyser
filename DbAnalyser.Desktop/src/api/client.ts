@@ -18,8 +18,6 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ status: string }>('/api/health'),
-
   getProviders: () => request<{ providers: string[] }>('/api/providers'),
 
   connect: (connectionString: string, providerType: string = 'sqlserver') =>
@@ -27,15 +25,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ connectionString, providerType }),
     }),
-
-  startAnalysis: (sessionId: string, analyzers?: string[], signalRConnectionId?: string) =>
-    request<AnalysisResult>('/api/analysis/start', {
-      method: 'POST',
-      body: JSON.stringify({ sessionId, analyzers, signalRConnectionId }),
-    }),
-
-  getResult: (sessionId: string) =>
-    request<AnalysisResult>(`/api/analysis/${sessionId}`),
 
   runAnalyzer: (sessionId: string, analyzer: string, force?: boolean, signalRConnectionId?: string, database?: string, signal?: AbortSignal) =>
     request<AnalysisResult>(`/api/analysis/run/${sessionId}/${analyzer}`, {

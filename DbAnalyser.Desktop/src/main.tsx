@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import App from './App';
+import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import './styles/global.css';
 
 // Forward uncaught errors to electron-log via IPC
@@ -17,7 +18,9 @@ window.onunhandledrejection = (event) => {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <HashRouter>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </HashRouter>
   </React.StrictMode>
 );

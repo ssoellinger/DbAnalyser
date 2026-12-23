@@ -1,6 +1,6 @@
 # DbAnalyser
 
-A database analysis and visualization tool that provides deep insights into structure, quality, performance, and relationships across SQL Server and PostgreSQL databases.
+A database analysis and visualization tool that provides deep insights into structure, quality, performance, and relationships across SQL Server, PostgreSQL and Oracle databases.
 
 Available as a **desktop app** (Electron) with interactive visualizations or as a **CLI** for headless report generation.
 
@@ -11,10 +11,10 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 | Analyzer | What it does |
 |----------|-------------|
 | **Schema** | Extracts tables, views, stored procedures, functions, triggers, synonyms, sequences, user-defined types, and SQL Agent jobs with full column/index/FK details |
-| **Data Profiling** | Row counts, null/distinct counts, and min/max values per column |
-| **Relationships** | Detects explicit foreign keys and **implicit relationships** via naming conventions with confidence scoring (e.g. `OrderId` -> `Order.Id` at 90% confidence) |
+| **Data Profiling** | Row counts, null/distinct counts, and min/max values per column. Reads whole tables, so tables with more than 5 million rows are left out |
+| **Relationships** | Detects explicit foreign keys and **implicit relationships** via naming conventions with confidence scoring (e.g. `OrderId` -> `Orders.Id`) |
 | **Quality** | Finds missing primary keys, unindexed FKs, naming violations, `NVARCHAR(MAX)` usage, orphaned tables, and generates FK suggestion SQL |
-| **Usage** | Scores objects as Active/Low/Unused/Unknown using DMV stats, Query Store, row counts, and dependency analysis |
+| **Usage** | Rates objects as Active/Low/Unused/Unknown from the reads and executions the database has counted, and from dependencies |
 | **Indexing** | Inventory of all indexes with usage stats, unused index detection, missing index recommendations, and duplicate index detection |
 
 ### Desktop App
@@ -41,7 +41,7 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 - **Multiple query tabs** with independent state
 - Execute full query (Ctrl+Enter) or single statement at cursor (Ctrl+D)
 - **Database switching** dropdown for cross-database queries
-- **Configurable max rows** (100–10,000 or All) with smart `TOP`/`LIMIT` injection
+- **Configurable max rows** (100–10,000 or All). Your SQL is sent exactly as written, reading just stops at the limit
 - **Configurable timeout** (10s–300s or None)
 - **Execution plan** tree view with color-coded operators and scan warnings
 - **STATISTICS IO** (opt-in) with structured table showing logical/physical reads per table
@@ -49,7 +49,7 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 - **Export results** as CSV, JSON, or SQL INSERT (download or clipboard)
 - **Virtual scrolling** with paginated results (50/100/200/1000 rows per page)
 - **Search & filter** results with match count and text highlighting
-- **Transaction support** — BEGIN, COMMIT, ROLLBACK with visual indicator
+- **Transaction support** — BEGIN, COMMIT, ROLLBACK. The app always shows whether the database still has the transaction open
 - **Query history** scoped per connection with database name
 - **Save & load** named queries per connection
 - **Pin results** for side-by-side comparison (up to 3)
@@ -85,16 +85,17 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 
 - **SQL Server** 2019+ (Windows Auth & SQL Auth)
 - **PostgreSQL** 12+
+- **Oracle** 12c+
 
 ## Tech Stack
 
 | Layer | Technologies |
 |-------|-------------|
-| Core | .NET 10, Microsoft.Data.SqlClient, Npgsql |
+| Core | .NET 10, Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess |
 | API | ASP.NET Core Web API, SignalR, Serilog |
-| Desktop | Electron 40, React 19, TypeScript 5, Vite 7, Tailwind CSS 4 |
+| Desktop | Electron 45, React 19, TypeScript 7, Vite 8, Tailwind CSS 4 |
 | State | Zustand 5 |
-| Visualizations | React Flow 12 (ERD), Dagre 2 (force graph), TanStack React Table 8, TanStack Virtual 3 |
+| Visualizations | React Flow 13 (ERD), Dagre 3, 3d-force-graph with three.js, TanStack React Table 9, TanStack Virtual 3 |
 | Editor | CodeMirror 6 (SQL syntax, autocomplete, lint), sql-formatter |
 | CLI | System.CommandLine, Spectre.Console |
 
@@ -174,6 +175,8 @@ dotnet run --project DbAnalyser -- \
 ```bash
 dotnet run --project DbAnalyser.Api -- --port=5000
 ```
+
+Requests need the header `Authorization: Bearer <token>`. Choose the token with the environment variable `DBANALYSER_API_TOKEN`; without it, the API creates one and prints it.
 
 ### MCP Server
 

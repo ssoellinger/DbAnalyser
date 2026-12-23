@@ -22,7 +22,7 @@ public static class AnalysisEndpoints
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed to connect");
-                return Results.BadRequest(new { error = "Connection failed. Check your connection string and credentials." });
+                return Results.BadRequest(new { error = $"Connection failed: {ex.Message}" });
             }
         }).RequireRateLimiting("connect");
 

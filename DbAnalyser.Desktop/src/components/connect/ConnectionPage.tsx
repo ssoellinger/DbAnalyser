@@ -5,7 +5,7 @@ import { ConnectionForm, DEFAULT_FIELDS, parseConnectionString, buildConnectionS
 import { ConnectionHistory } from './ConnectionHistory';
 import type { ConnectionFields } from './ConnectionForm';
 import type { ConnectionHistoryEntry } from '../../hooks/useStore';
-import type { DbaFile } from '../../api/types';
+import { parseDbaFile } from '../../api/dbaFile';
 
 const PROVIDER_LABELS: Record<string, string> = {
   sqlserver: 'SQL Server',
@@ -50,6 +50,7 @@ export function ConnectionPage() {
       authMode: entry.authMode,
       username,
       password,
+      trustCertificate: entry.trustCertificate ?? true,
     };
     setFields(restoredFields);
     setRawConnectionString(buildConnectionString(restoredFields, entry.providerType));
@@ -62,14 +63,9 @@ export function ConnectionPage() {
     const result = await window.electronAPI?.openFile();
     if (!result) return; // cancelled
     try {
-      const data = JSON.parse(result.content) as DbaFile;
-      if (data.version !== 1 || !data.result) {
-        setFileError('Invalid or unsupported .dba file format.');
-        return;
-      }
-      loadFromFile(data, result.filePath);
-    } catch {
-      setFileError('Could not read file. Make sure it is a valid .dba file.');
+      loadFromFile(parseDbaFile(result.content), result.filePath);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : 'The file could not be read.');
     }
   };
 

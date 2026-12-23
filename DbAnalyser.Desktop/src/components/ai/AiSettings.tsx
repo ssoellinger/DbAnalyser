@@ -8,7 +8,7 @@ interface AiSettingsProps {
 }
 
 const PRESETS: { label: string; config: Partial<AiProviderConfig> }[] = [
-  { label: 'Anthropic Claude', config: { type: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-20250514' } },
+  { label: 'Anthropic Claude', config: { type: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-6' } },
   { label: 'Ollama (local)', config: { type: 'openai', baseUrl: 'http://localhost:11434', model: 'llama3' } },
   { label: 'LM Studio (local)', config: { type: 'openai', baseUrl: 'http://localhost:1234', model: '' } },
   { label: 'Custom', config: { type: 'openai', baseUrl: '', model: '' } },
@@ -21,7 +21,7 @@ export function AiSettings({ open, onClose, onSaved }: AiSettingsProps) {
   const [config, setConfig] = useState<AiProviderConfig>({
     type: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
-    model: 'claude-sonnet-4-20250514',
+    model: 'claude-sonnet-5-6',
     apiKey: '',
   });
   const [testing, setTesting] = useState(false);
@@ -75,12 +75,12 @@ export function AiSettings({ open, onClose, onSaved }: AiSettingsProps) {
           resolve({ ok: false, message: err.message });
         });
 
-        // Timeout after 15s
+        // Timeout after 30s
         setTimeout(() => {
           cleanup();
           window.electronAPI?.aiStop();
-          resolve({ ok: false, message: 'Connection timed out (15s)' });
-        }, 15_000);
+          resolve({ ok: false, message: 'Connection timed out (30s)' });
+        }, 30_000);
       });
 
       setTestResult(result);
@@ -166,7 +166,7 @@ export function AiSettings({ open, onClose, onSaved }: AiSettingsProps) {
               type="text"
               value={config.model}
               onChange={(e) => setConfig({ ...config, model: e.target.value })}
-              placeholder={config.type === 'anthropic' ? 'claude-sonnet-4-20250514' : 'llama3'}
+              placeholder={config.type === 'anthropic' ? 'claude-sonnet-5-6' : 'llama3'}
               className={INPUT_CLASS}
             />
           </div>

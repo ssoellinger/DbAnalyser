@@ -21,7 +21,7 @@ export const DEFAULT_FIELDS: ConnectionFields = {
   username: '',
   password: '',
   encrypt: true,
-  trustCertificate: true,
+  trustCertificate: false,
 };
 
 export function buildConnectionString(f: ConnectionFields, providerType = 'sqlserver'): string {
@@ -258,7 +258,15 @@ export function ConnectionForm({ fields, setFields, rawMode, rawConnectionString
       )}
 
       {store.connectionError && (
-        <p className="text-sm text-severity-error">{store.connectionError}</p>
+        <div className="text-sm text-severity-error space-y-1">
+          <p>{store.connectionError}</p>
+          {isSqlServer && /certificate|zertifikat|SSL Provider/i.test(store.connectionError) && (
+            <p className="text-text-secondary text-xs">
+              The certificate of the server is not trusted. This is normal for a server on your own computer or network.
+              If you know the server, turn on &quot;Trust Server Certificate&quot; (TrustServerCertificate=true).
+            </p>
+          )}
+        </div>
       )}
 
       <button
