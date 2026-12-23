@@ -22,7 +22,7 @@ Available as a **desktop app** (Electron) with interactive visualizations or as 
 - Interactive **Entity-Relationship Diagram** (drag, zoom, color-coded by schema, cross-database FK support)
 - **Force-directed dependency graph** with database clustering, hulls, and cross-database edges
 - **Dependency Explorer** — search for any object, see its dependency neighborhood as a force graph with depth control (1–5 hops) and importance/impact stats
-- **3D Explorer** — walk from object to object in 3D: what it uses is above, what depends on it is below. Fly around freely and move objects to where you want them
+- **3D Explorer** — walk from object to object in 3D: what it uses is above, what depends on it is below. Select an object to see what it is linked to, or ask what may break when it changes. Fly around freely and move objects to where you want them
 - **Dashboard** with stat cards and largest-table chart
 - Tabbed schema browser with inline SQL definitions
 - Data profiling with sortable column statistics

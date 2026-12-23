@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAdjacency, buildWalk, frame, placeNodes } from '../components/dependencies/dependencyWalk';
+import { buildAdjacency, buildImpact, buildWalk, frame, placeNodes } from '../components/dependencies/dependencyWalk';
 import type { ObjectDependency, TableDependency } from '../api/types';
 
 const object = (fullName: string, dependsOn: string[] = [], objectType = 'Table') =>
@@ -46,7 +46,70 @@ describe('buildWalk', () => {
   });
 });
 
+describe('buildImpact', () => {
+  const uses = (from: string, to: string, fromType = 'View') =>
+    ({ fromFullName: from, fromType, toFullName: to, toType: 'Table' }) as unknown as ObjectDependency;
+
+  it('follows the code over any number of steps', () => {
+    const chain = Array.from({ length: 9 }, (_, i) => uses(`v${i + 1}`, i === 0 ? 'T' : `v${i}`));
+    const impact = buildImpact(buildAdjacency([object('T', ['Above']), object('Above')], chain), 'T');
+    expect(impact.mayBreak.map((n) => n.id)).toEqual(['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9']);
+    expect(impact.nodes.map((n) => n.level)).toEqual([0, -1, -2, -3, -4, -5, -6, -7, -8, -9]);
+  });
+
+  it('keeps tables that only have a foreign key apart and does not go on from them', () => {
+    const adjacency = buildAdjacency(
+      [object('Customers'), object('Orders', ['Customers']), object('Lines', ['Orders']), object('vOrders', ['Orders'], 'View')],
+      [uses('vOrders', 'Orders'), uses('vCustomers', 'Customers')],
+    );
+    const impact = buildImpact(adjacency, 'Customers');
+    expect(impact.mayBreak.map((n) => n.id)).toEqual(['vCustomers']);
+    expect(impact.onlyKey.map((n) => n.id)).toEqual(['Orders']);
+    expect(impact.nodes).toHaveLength(3);
+  });
+
+  it('counts a table with a foreign key and code as one that may break', () => {
+    const impact = buildImpact(buildAdjacency([object('A'), object('B', ['A'])], [uses('B', 'A', 'Table')]), 'A');
+    expect(impact.mayBreak.map((n) => n.id)).toEqual(['B']);
+    expect(impact.onlyKey).toEqual([]);
+  });
+
+  it('finds objects that write the name in another case', () => {
+    const adjacency = buildAdjacency([object('dbo.Orders'), object('dbo.v', ['DBO.orders'], 'View')], [uses('dbo.p', 'dbo.ORDERS', 'Procedure')]);
+    expect(buildImpact(adjacency, 'dbo.Orders').mayBreak.map((n) => n.id).sort()).toEqual(['dbo.p', 'dbo.v']);
+    expect([...adjacency.types.keys()]).toHaveLength(3);
+  });
+
+  it('does not mix up two objects that only differ in case', () => {
+    const adjacency = buildAdjacency([object('s.a'), object('s.A')], [uses('s.v', 's.a'), uses('s.w', 's.A')]);
+    expect(buildImpact(adjacency, 's.a').mayBreak.map((n) => n.id)).toEqual(['s.v']);
+  });
+
+  it('ends in a cycle and reports all objects even if not all are shown', () => {
+    const adjacency = buildAdjacency([], [uses('A', 'B'), uses('B', 'A'), uses('C', 'B'), uses('D', 'C')]);
+    const impact = buildImpact(adjacency, 'A', 2);
+    expect(impact.mayBreak.map((n) => [n.id, n.inCycle])).toEqual([['B', true], ['C', false], ['D', false]]);
+    expect([impact.nodes.length, impact.hidden]).toEqual([2, 2]);
+  });
+});
+
 describe('placeNodes', () => {
+  it('puts linked objects close together without moving any level or using a place twice', () => {
+    // 12 tables with 4 views each, listed in an order that has nothing to do with the tables
+    const tables = Array.from({ length: 12 }, (_, i) => object(`T${i}`, ['A']));
+    const views = Array.from({ length: 48 }, (_, i) => object(`V${i}`, [`T${(i * 7) % 12}`], 'View'));
+    const { nodes, links } = buildWalk(buildAdjacency([object('A'), ...tables, ...views], []), 'A', 2);
+    const [before, after] = [placeNodes(nodes), placeNodes(nodes, links)];
+    const length = (places: typeof before) => links.reduce((sum, l) => {
+      const [a, b] = [places.get(l.from)!, places.get(l.to)!];
+      return sum + Math.hypot(a.x - b.x, a.z - b.z);
+    }, 0);
+
+    expect(length(after)).toBeLessThan(length(before) * 0.75);
+    expect(new Set([...after.values()].map((p) => `${p.x} ${p.y} ${p.z}`)).size).toBe(nodes.length);
+    expect(nodes.every((n) => after.get(n.id)!.y === before.get(n.id)!.y)).toBe(true);
+  });
+
   it('separates the levels and leaves space between all objects', () => {
     const names = Array.from({ length: 40 }, (_, i) => `T${i}`);
     const { nodes } = buildWalk(buildAdjacency([object('A', names), ...names.map((n) => object(n))], []), 'A', 1);
