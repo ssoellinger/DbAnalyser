@@ -429,7 +429,7 @@ public class SqlServerCatalogQueries : ICatalogQueries
                     WHEN 'TR' THEN 'Trigger'
                     ELSE o1.type_desc
                 END AS FromType,
-                ISNULL(d.referenced_schema_name, 'dbo') AS ToSchema,
+                target.SchemaName AS ToSchema,
                 d.referenced_entity_name AS ToName,
                 CASE ISNULL(o2.type, 'U')
                     WHEN 'U' THEN 'Table'
@@ -443,8 +443,15 @@ public class SqlServerCatalogQueries : ICatalogQueries
                 d.referenced_database_name AS ToDatabase
             FROM sys.sql_expression_dependencies d
             JOIN sys.objects o1 ON d.referencing_id = o1.object_id
+            -- A name without a schema is searched in the schema of the object first
+            CROSS APPLY (SELECT CASE
+                    WHEN d.referenced_schema_name IS NOT NULL THEN d.referenced_schema_name
+                    WHEN d.referenced_database_name IS NULL
+                        AND OBJECT_ID(QUOTENAME(OBJECT_SCHEMA_NAME(d.referencing_id)) + '.' + QUOTENAME(d.referenced_entity_name)) IS NOT NULL
+                        THEN OBJECT_SCHEMA_NAME(d.referencing_id)
+                    ELSE 'dbo' END AS SchemaName) target
             LEFT JOIN sys.objects o2
-                ON o2.object_id = OBJECT_ID(QUOTENAME(ISNULL(d.referenced_schema_name, 'dbo')) + '.' + QUOTENAME(d.referenced_entity_name))
+                ON o2.object_id = OBJECT_ID(QUOTENAME(target.SchemaName) + '.' + QUOTENAME(d.referenced_entity_name))
             WHERE o1.type IN ('V', 'P', 'FN', 'IF', 'TF', 'TR')
               AND d.referenced_entity_name IS NOT NULL
               AND OBJECT_NAME(d.referencing_id) IS NOT NULL

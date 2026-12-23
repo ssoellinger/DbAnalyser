@@ -27,6 +27,8 @@ public class IndexingAnalyzer : IAnalyzer
             ? await context.ServerQueries.GetServerUptimeAsync(context.Provider, ct) : (null, null);
         string DropSuggestion(IndexInventoryItem idx)
         {
+            if (context.ProviderType == "sqlserver" && uptimeDays is null)
+                return "It is not known since when use is counted, because this user may not see the last restart. Check that before you drop it.";
             if (uptimeDays < MinimumDays)
                 return $"Use is only counted for {uptimeDays} days, since the last restart. Wait for at least {MinimumDays} days before you drop it.";
             string Quote(string name) => SqlName.Quote(name, context.ProviderType);
@@ -35,12 +37,20 @@ public class IndexingAnalyzer : IAnalyzer
                 : $"DROP INDEX {Quote(idx.IndexName)} ON {Quote(idx.SchemaName)}.{Quote(idx.TableName)}";
         }
 
+        // Without its index, every DELETE in the referenced table has to read the whole table. That is not counted as a read
+        var foreignKeyColumns = result.Schema.Tables
+            .SelectMany(t => t.ForeignKeys)
+            .Select(fk => $"{fk.FromSchema}.{fk.FromTable}.{fk.FromColumn}")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool SupportsForeignKey(IndexInventoryItem idx) =>
+            foreignKeyColumns.Contains($"{idx.SchemaName}.{idx.TableName}.{idx.Columns.Split(',')[0].Trim()}");
+
         // Detect unused from the inventory (non-clustered, non-unique, zero reads, has writes)
         foreach (var idx in inventory)
         {
             if (!idx.IsClustered && !idx.IsUnique
                 && idx.UserSeeks == 0 && idx.UserScans == 0 && idx.UserLookups == 0
-                && idx.UserUpdates > 0)
+                && idx.UserUpdates > 0 && !SupportsForeignKey(idx))
             {
                 recommendations.Add(new IndexRecommendation(
                     Category: "Unused",

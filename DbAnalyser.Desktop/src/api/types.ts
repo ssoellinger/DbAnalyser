@@ -186,6 +186,7 @@ export interface TableProfile {
   databaseName?: string;
   fullName: string;
   rowCount: number;
+  isTooLarge?: boolean;
   columnProfiles: ColumnProfile[];
 }
 

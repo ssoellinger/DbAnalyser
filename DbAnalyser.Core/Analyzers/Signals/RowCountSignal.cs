@@ -16,6 +16,7 @@ public class RowCountSignal : IUsageSignal
 
         return counts.Select(c => c.RowCount == 0
             ? new SignalResult(c.Name, "Table", -0.3, "Table has 0 rows")
-            : new SignalResult(c.Name, "Table", 0.2, $"Table has {c.RowCount:N0} rows")).ToList();
+            : new SignalResult(c.Name, "Table", 0, // having rows says nothing about use
+                $"Table has {c.RowCount:N0} rows")).ToList();
     }
 }

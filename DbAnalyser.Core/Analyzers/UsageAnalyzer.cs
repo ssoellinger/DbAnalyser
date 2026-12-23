@@ -56,14 +56,17 @@ public class UsageAnalyzer : IAnalyzer
         {
             var signals = group.ToList();
             var first = signals[0];
-            var avgScore = signals.Average(s => s.Weight);
+            // A counted use is proof, so hints such as a name cannot outweigh it
+            var proof = signals.Max(s => s.Weight);
+            var hints = signals.Where(s => s.Weight != 0).ToList();
+            var score = proof >= ProvenUse ? proof : hints.Count > 0 ? hints.Average(s => s.Weight) : 0;
 
             var usage = new ObjectUsage
             {
                 ObjectName = first.ObjectName,
                 ObjectType = first.ObjectType,
-                Score = Math.Round(avgScore, 3),
-                UsageLevel = MapScoreToLevel(avgScore, canProveUnused: analysis.Notice is null && signals.Any(s => s.IsMeasured)),
+                Score = Math.Round(score, 3),
+                UsageLevel = hints.Count == 0 ? UsageLevel.Unknown : MapScoreToLevel(score, canProveUnused: analysis.Notice is null && signals.Any(s => s.IsMeasured)),
                 Evidence = signals.Select(s => s.Evidence).ToList(),
             };
 
@@ -77,6 +80,8 @@ public class UsageAnalyzer : IAnalyzer
             return order != 0 ? order : a.Score.CompareTo(b.Score);
         });
     }
+
+    private const double ProvenUse = 0.8;
 
     private static UsageLevel MapScoreToLevel(double score, bool canProveUnused)
     {

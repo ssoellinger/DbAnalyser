@@ -35,12 +35,13 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
             JOIN information_schema.tables t
                 ON c.table_schema = t.table_schema AND c.table_name = t.table_name
             LEFT JOIN (
-                SELECT tc.table_schema, tc.table_name, ku.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage ku
-                    ON tc.constraint_name = ku.constraint_name
-                    AND tc.table_schema = ku.table_schema
-                WHERE tc.constraint_type = 'PRIMARY KEY'
+                -- information_schema hides the keys from users who may only read
+                SELECT n.nspname AS table_schema, t.relname AS table_name, a.attname AS column_name
+                FROM pg_constraint k
+                JOIN pg_class t ON t.oid = k.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
+                WHERE k.contype = 'p'
             ) pk ON c.table_schema = pk.table_schema
                 AND c.table_name = pk.table_name
                 AND c.column_name = pk.column_name
@@ -126,25 +127,29 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
     {
         var data = await provider.ExecuteQueryAsync("""
             SELECT
-                rc.constraint_name AS fk_name,
-                kcu1.table_schema AS from_schema,
-                kcu1.table_name AS from_table,
-                kcu1.column_name AS from_column,
-                kcu2.table_schema AS to_schema,
-                kcu2.table_name AS to_table,
-                kcu2.column_name AS to_column,
-                rc.delete_rule,
-                rc.update_rule
-            FROM information_schema.referential_constraints rc
-            JOIN information_schema.key_column_usage kcu1
-                ON rc.constraint_name = kcu1.constraint_name
-                AND rc.constraint_schema = kcu1.constraint_schema
-            JOIN information_schema.key_column_usage kcu2
-                ON rc.unique_constraint_name = kcu2.constraint_name
-                AND rc.unique_constraint_schema = kcu2.constraint_schema
-                AND kcu1.ordinal_position = kcu2.ordinal_position
-            WHERE kcu1.table_schema NOT IN ('pg_catalog', 'information_schema')
-            ORDER BY kcu1.table_schema, kcu1.table_name, rc.constraint_name
+                k.conname AS fk_name,
+                from_n.nspname AS from_schema,
+                from_t.relname AS from_table,
+                from_a.attname AS from_column,
+                to_n.nspname AS to_schema,
+                to_t.relname AS to_table,
+                to_a.attname AS to_column,
+                CASE k.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT'
+                    WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS delete_rule,
+                CASE k.confupdtype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT'
+                    WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END AS update_rule
+            FROM pg_constraint k
+            JOIN pg_class from_t ON from_t.oid = k.conrelid
+            JOIN pg_namespace from_n ON from_n.oid = from_t.relnamespace
+            JOIN pg_class to_t ON to_t.oid = k.confrelid
+            JOIN pg_namespace to_n ON to_n.oid = to_t.relnamespace
+            CROSS JOIN LATERAL unnest(k.conkey, k.confkey) WITH ORDINALITY AS pair(from_number, to_number, position)
+            JOIN pg_attribute from_a ON from_a.attrelid = k.conrelid AND from_a.attnum = pair.from_number
+            JOIN pg_attribute to_a ON to_a.attrelid = k.confrelid AND to_a.attnum = pair.to_number
+            -- a partition only repeats the foreign keys of its table
+            WHERE k.contype = 'f' AND k.conparentid = 0
+              AND from_n.nspname NOT IN ('pg_catalog', 'information_schema')
+            ORDER BY from_schema, from_table, fk_name, pair.position
             """, ct);
 
         return data.Rows.Cast<DataRow>().Select(r => new ForeignKeyRow(

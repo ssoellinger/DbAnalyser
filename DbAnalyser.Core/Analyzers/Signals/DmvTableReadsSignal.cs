@@ -22,7 +22,7 @@ public class DmvTableReadsSignal : IUsageSignal
             {
                 results.Add(new SignalResult(objectName, row.ObjectType, 1.0, row.Evidence));
             }
-            else if (row.TotalReads > 0 && uptimeDays >= 7)
+            else if (row.TotalReads > 0)
             {
                 results.Add(new SignalResult(objectName, "Table", 1.0,
                     $"Table has {row.TotalReads:N0} reads and {row.TotalWrites:N0} writes since server start"));

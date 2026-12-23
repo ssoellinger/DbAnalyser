@@ -127,12 +127,16 @@ function TableProfileCard({ profile }: { profile: TableProfile }) {
         <h3 className="text-sm font-medium text-text-primary">{profile.fullName}</h3>
         <span className="text-xs text-text-muted">{profile.rowCount.toLocaleString()} rows</span>
       </div>
-      <DataTable
-        data={profile.columnProfiles}
-        columns={columns}
-        searchable={false}
-        pageSize={100}
-      />
+      {profile.isTooLarge ? (
+        <p className="text-xs text-text-muted">Not profiled: reading every column of such a large table would slow the database down for others.</p>
+      ) : (
+        <DataTable
+          data={profile.columnProfiles}
+          columns={columns}
+          searchable={false}
+          pageSize={100}
+        />
+      )}
     </div>
   );
 }

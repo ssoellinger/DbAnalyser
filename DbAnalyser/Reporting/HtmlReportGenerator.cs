@@ -416,6 +416,12 @@ public class HtmlReportGenerator : IReportGenerator
                 continue;
             }
 
+            if (profile.IsTooLarge)
+            {
+                sb.AppendLine("<p class=\"meta\">Too large to be profiled</p>");
+                continue;
+            }
+
             sb.AppendLine("<table><thead><tr><th>Column</th><th>Type</th><th>Null %</th><th>Distinct</th><th>Min</th><th>Max</th></tr></thead><tbody>");
 
             foreach (var col in profile.ColumnProfiles)
@@ -794,7 +800,9 @@ const graphEdges = {{edgesJson}};
     nodeEls.forEach((el, i) => {
         const n = graphNodes[i];
         el.addEventListener('mouseenter', (ev) => {
-            tooltip.innerHTML = `<strong>${n.id}</strong><br>Type: ${n.type.charAt(0).toUpperCase() + n.type.slice(1)}<br>Referenced by: ${n.refBy}<br>Depends on: ${n.depOn}<br>Impact: ${n.impact}<br>Score: ${n.score}`;
+            const name = document.createElement('b');
+            name.textContent = n.id;
+            tooltip.innerHTML = `<strong>${name.innerHTML}</strong><br>Type: ${n.type.charAt(0).toUpperCase() + n.type.slice(1)}<br>Referenced by: ${n.refBy}<br>Depends on: ${n.depOn}<br>Impact: ${n.impact}<br>Score: ${n.score}`;
             tooltip.style.display = 'block';
             const cr = container.getBoundingClientRect();
             tooltip.style.left = (ev.clientX - cr.left + 15) + 'px';

@@ -317,6 +317,13 @@ public class ConsoleReportGenerator : IReportGenerator
                 continue;
             }
 
+            if (profile.IsTooLarge)
+            {
+                AnsiConsole.MarkupLine("  [grey]Too large to be profiled[/]");
+                AnsiConsole.WriteLine();
+                continue;
+            }
+
             var table = new Table().Border(TableBorder.Simple);
             table.AddColumn("Column");
             table.AddColumn("Type");

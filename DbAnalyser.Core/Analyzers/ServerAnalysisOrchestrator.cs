@@ -128,10 +128,9 @@ public class ServerAnalysisOrchestrator
             }
         }
 
-        // 4. Post-merge: resolve cross-database external references
-        ResolveCrossDatabaseReferences(merged);
-        if (_bundle.Factory.DatabasesAreSchemas)
-            LinkAcrossSchemas(merged);
+        // 4. Each database was analyzed on its own, so what uses objects of another one is still missing there
+        RemovePlaceholders(merged);
+        LinkAcrossDatabases(merged);
 
         _logger.LogInformation("Server analysis completed — {Succeeded} succeeded, {Failed} failed",
             merged.Databases.Count, merged.FailedDatabases.Count);
@@ -214,12 +213,17 @@ public class ServerAnalysisOrchestrator
         // Quality
         if (dbResult.QualityIssues is not null && merged.QualityIssues is not null)
         {
-            merged.QualityIssues.AddRange(dbResult.QualityIssues);
+            merged.QualityIssues.AddRange(dbResult.QualityIssues.Select(q => q with { ObjectName = $"{dbName}.{q.ObjectName}" }));
         }
 
         // Usage
         if (dbResult.UsageAnalysis is not null && merged.UsageAnalysis is not null)
         {
+            foreach (var usage in dbResult.UsageAnalysis.Objects)
+            {
+                usage.DatabaseName = dbName;
+                usage.ObjectName = $"{dbName}.{usage.ObjectName}";
+            }
             merged.UsageAnalysis.Objects.AddRange(dbResult.UsageAnalysis.Objects);
             merged.UsageAnalysis.Notice ??= dbResult.UsageAnalysis.Notice;
             merged.UsageAnalysis.ServerStartTime ??= dbResult.UsageAnalysis.ServerStartTime;
@@ -247,10 +251,9 @@ public class ServerAnalysisOrchestrator
     }
 
     /// <summary>
-    /// Each schema is analyzed on its own, so objects used from another schema don't know their
-    /// dependents yet. Adds those links and refreshes the transitive impact.
+    /// Objects used from another database or schema don't know their dependents yet. Adds those links and refreshes the transitive impact.
     /// </summary>
-    private static void LinkAcrossSchemas(AnalysisResult merged)
+    private static void LinkAcrossDatabases(AnalysisResult merged)
     {
         if (merged.Relationships is null) return;
 
@@ -279,18 +282,13 @@ public class ServerAnalysisOrchestrator
         merged.Relationships.Dependencies.Sort((a, b) => b.ImportanceScore.CompareTo(a.ImportanceScore));
     }
 
-    private static void ResolveCrossDatabaseReferences(AnalysisResult merged)
+    /// <summary>An object of another database was only noted by its name. If that database was analyzed too, the real one is there.</summary>
+    private static void RemovePlaceholders(AnalysisResult merged)
     {
         if (merged.Relationships is null) return;
 
-        var analyzedDbs = new HashSet<string>(merged.Databases, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var dep in merged.Relationships.Dependencies)
-        {
-            if (dep.ExternalDatabase is not null && analyzedDbs.Contains(dep.ExternalDatabase))
-            {
-                dep.ExternalDatabase = null;
-            }
-        }
+        var real = merged.Relationships.Dependencies.Where(d => !d.IsExternal).Select(d => d.FullName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        merged.Relationships.Dependencies.RemoveAll(d => d.IsExternal && real.Contains(d.FullName));
     }
 }

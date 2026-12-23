@@ -21,12 +21,12 @@ public partial class QualityAnalyzer : IAnalyzer
         {
             CheckMissingPrimaryKey(table, issues);
             CheckMissingIndexes(table, issues);
-            CheckNamingConventions(table, issues);
+            CheckNamingConventions(table, context.ProviderType, issues);
             CheckWidenColumns(table, issues);
         }
 
         CheckOrphanedTables(result.Schema.Tables, issues);
-        CheckMissingForeignKeys(result.Relationships, context.ProviderType, issues);
+        CheckMissingForeignKeys(result.Schema.Tables, result.Relationships, context.ProviderType, issues);
 
         result.QualityIssues = issues;
         return Task.CompletedTask;
@@ -47,26 +47,24 @@ public partial class QualityAnalyzer : IAnalyzer
 
     private void CheckMissingIndexes(TableInfo table, List<QualityIssue> issues)
     {
-        // Check FK columns that have no index
-        foreach (var fk in table.ForeignKeys)
+        // The columns of a foreign key have to be the first ones of an index, in any order
+        foreach (var fk in table.ForeignKeys.GroupBy(f => f.Name))
         {
-            var hasIndex = table.Indexes.Any(idx =>
-                idx.Columns.Count > 0 &&
-                string.Equals(idx.Columns[0], fk.FromColumn, StringComparison.OrdinalIgnoreCase));
-
-            if (!hasIndex)
+            var columns = fk.Select(f => f.FromColumn).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!table.Indexes.Any(idx => idx.Filter is null && columns.SetEquals(idx.Columns.Take(columns.Count))))
             {
+                var names = string.Join(", ", fk.Select(f => f.FromColumn));
                 issues.Add(new QualityIssue(
                     Category: "Performance",
                     Severity: IssueSeverity.Warning,
-                    ObjectName: $"{table.FullName}.{fk.FromColumn}",
-                    Description: $"Foreign key column '{fk.FromColumn}' has no index.",
+                    ObjectName: $"{table.FullName}.{fk.First().FromColumn}",
+                    Description: $"Foreign key column '{names}' has no index.",
                     Recommendation: "Add an index on the FK column to improve JOIN and DELETE performance."));
             }
         }
     }
 
-    private void CheckNamingConventions(TableInfo table, List<QualityIssue> issues)
+    private void CheckNamingConventions(TableInfo table, string providerType, List<QualityIssue> issues)
     {
         // Check for inconsistent casing
         if (MixedCaseRegex().IsMatch(table.TableName) && table.TableName.Contains('_'))
@@ -81,15 +79,14 @@ public partial class QualityAnalyzer : IAnalyzer
 
         foreach (var col in table.Columns)
         {
-            // Check for reserved words used as column names
-            if (SqlReservedWords.Contains(col.Name.ToUpperInvariant()))
+            if (ReservedWords.Contains(col.Name, providerType))
             {
                 issues.Add(new QualityIssue(
                     Category: "Naming",
-                    Severity: IssueSeverity.Warning,
+                    Severity: IssueSeverity.Info,
                     ObjectName: $"{table.FullName}.{col.Name}",
-                    Description: $"Column name '{col.Name}' is a SQL reserved word.",
-                    Recommendation: "Rename the column to avoid potential issues with queries."));
+                    Description: $"Column name '{col.Name}' is a reserved word.",
+                    Recommendation: $"Every query has to write it as {SqlName.Quote(col.Name, providerType)}. Choose another name for new columns."));
             }
         }
     }
@@ -139,9 +136,14 @@ public partial class QualityAnalyzer : IAnalyzer
         }
     }
 
-    private void CheckMissingForeignKeys(RelationshipMap? relationships, string providerType, List<QualityIssue> issues)
+    private void CheckMissingForeignKeys(List<TableInfo> tables, RelationshipMap? relationships, string providerType, List<QualityIssue> issues)
     {
         if (relationships is null) return;
+
+        var types = tables.SelectMany(t => t.Columns.Select(c => (Key: $"{t.SchemaName}.{t.TableName}.{c.Name}", c.DataType)))
+            .DistinctBy(c => c.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(c => c.Key, c => c.DataType, StringComparer.OrdinalIgnoreCase);
+        string? TypeOf(string schema, string table, string column) => types.GetValueOrDefault($"{schema}.{table}.{column}");
 
         foreach (var rel in relationships.ImplicitRelationships)
         {
@@ -150,6 +152,12 @@ public partial class QualityAnalyzer : IAnalyzer
             string Quote(string name) => SqlName.Quote(name, providerType);
             var sql = $"ALTER TABLE {Quote(rel.FromSchema)}.{Quote(rel.FromTable)} ADD CONSTRAINT {Quote(constraintName)} "
                 + $"FOREIGN KEY ({Quote(rel.FromColumn)}) REFERENCES {Quote(rel.ToSchema)}.{Quote(rel.ToTable)} ({Quote(rel.ToColumn)});";
+
+            // SQL Server refuses a foreign key between columns of different types
+            var fromType = TypeOf(rel.FromSchema, rel.FromTable, rel.FromColumn);
+            var toType = TypeOf(rel.ToSchema, rel.ToTable, rel.ToColumn);
+            if (providerType == "sqlserver" && !string.Equals(fromType, toType, StringComparison.OrdinalIgnoreCase))
+                sql = $"Not possible as it is, because the types differ ({fromType} and {toType}). Give both columns the same type first.";
 
             issues.Add(new QualityIssue(
                 Category: "Referential Integrity",
@@ -162,13 +170,4 @@ public partial class QualityAnalyzer : IAnalyzer
 
     [GeneratedRegex("[A-Z][a-z]")]
     private static partial Regex MixedCaseRegex();
-
-    private static readonly HashSet<string> SqlReservedWords =
-    [
-        "SELECT", "INSERT", "UPDATE", "DELETE", "FROM", "WHERE", "ORDER", "GROUP", "BY",
-        "TABLE", "INDEX", "VIEW", "CREATE", "ALTER", "DROP", "KEY", "PRIMARY", "FOREIGN",
-        "COLUMN", "DATABASE", "SCHEMA", "USER", "ROLE", "GRANT", "REVOKE", "TYPE",
-        "NAME", "VALUE", "VALUES", "STATUS", "DATE", "TIME", "TIMESTAMP", "LEVEL",
-        "COMMENT", "ACTION", "CONDITION", "RESULT", "FUNCTION", "PROCEDURE"
-    ];
 }

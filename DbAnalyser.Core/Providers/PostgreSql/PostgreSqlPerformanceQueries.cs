@@ -114,29 +114,23 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
                 relname AS table_name,
                 COALESCE(seq_scan, 0) + COALESCE(idx_scan, 0) AS total_reads,
                 COALESCE(n_tup_ins, 0) + COALESCE(n_tup_upd, 0) + COALESCE(n_tup_del, 0) AS total_writes,
-                last_seq_scan AS last_scan,
-                last_idx_scan AS last_seek
-            FROM pg_stat_user_tables
+                -- Read through JSON, because these columns only exist since version 16
+                (to_jsonb(s)->>'last_seq_scan')::timestamptz AS last_scan,
+                (to_jsonb(s)->>'last_idx_scan')::timestamptz AS last_seek
+            FROM pg_stat_user_tables s
             ORDER BY schemaname, relname
             """;
 
-        try
-        {
-            var table = await provider.ExecuteQueryAsync(sql, ct);
-            return table.Rows.Cast<DataRow>().Select(r => new TableUsageRow(
-                SchemaName: r["schema_name"]?.ToString() ?? "public",
-                TableName: r["table_name"]?.ToString() ?? "",
-                TotalReads: Convert.ToInt64(r["total_reads"]),
-                TotalWrites: Convert.ToInt64(r["total_writes"]),
-                LastSeek: r["last_seek"] is DBNull ? null : Convert.ToDateTime(r["last_seek"]),
-                LastScan: r["last_scan"] is DBNull ? null : Convert.ToDateTime(r["last_scan"]),
-                LastLookup: null
-            )).ToList();
-        }
-        catch
-        {
-            return [];
-        }
+        var table = await provider.ExecuteQueryAsync(sql, ct);
+        return table.Rows.Cast<DataRow>().Select(r => new TableUsageRow(
+            SchemaName: r["schema_name"]?.ToString() ?? "public",
+            TableName: r["table_name"]?.ToString() ?? "",
+            TotalReads: Convert.ToInt64(r["total_reads"]),
+            TotalWrites: Convert.ToInt64(r["total_writes"]),
+            LastSeek: r["last_seek"] is DBNull ? null : Convert.ToDateTime(r["last_seek"]),
+            LastScan: r["last_scan"] is DBNull ? null : Convert.ToDateTime(r["last_scan"]),
+            LastLookup: null
+        )).ToList();
     }
 
     public Task<List<ProcUsageRow>> GetProcExecutionStatsAsync(IDbProvider provider, CancellationToken ct) =>

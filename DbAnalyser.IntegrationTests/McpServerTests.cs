@@ -80,7 +80,7 @@ public class McpServerTests
             Assert.Contains($"public.{name}_f", results["get_dependencies"]);
             Assert.Contains($"\"usedBy\":[\"public.{name}_r\"]", await CallAsync(client, "get_dependencies", new { name = $"{name}_f" }));
             Assert.Contains("\"filter\":\"(parent > 0)\"", results["describe_table"]);
-            Assert.Contains("Table has 2 rows", results["find_unused_objects"]);
+            Assert.Contains("Table has 2 rows", await CallAsync(client, "find_unused_objects", new { level = "active", limit = 1000 }));
             Assert.Contains("SELECT", results["get_source_code"]);
             Assert.Contains("\"rows\":2", results["profile_table"]);
             Assert.Contains("\"differentValues\":1", results["profile_table"]);

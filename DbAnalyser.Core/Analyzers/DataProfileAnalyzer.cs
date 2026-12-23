@@ -8,15 +8,28 @@ public class DataProfileAnalyzer : IAnalyzer
 {
     public string Name => "profiling";
 
+    /// <summary>Every column is read completely, which slows the database down for others.</summary>
+    public const long MaximumRows = 5_000_000;
+
     public async Task AnalyzeAsync(AnalysisContext context, AnalysisResult result, CancellationToken ct = default)
     {
         if (result.Schema is null)
             throw new InvalidOperationException("Schema analysis must run before profiling.");
 
+        var rowCounts = (await context.CatalogQueries.GetRowCountsAsync(context.Provider, ct))
+            .DistinctBy(r => (r.SchemaName, r.TableName))
+            .ToDictionary(r => (r.SchemaName, r.TableName), r => r.RowCount);
         var profiles = new List<TableProfile>();
 
         foreach (var table in result.Schema.Tables)
         {
+            // A single table was chosen on purpose
+            if (result.Schema.Tables.Count > 1 && rowCounts.TryGetValue((table.SchemaName, table.TableName), out var rowCount) && rowCount > MaximumRows)
+            {
+                profiles.Add(new TableProfile { SchemaName = table.SchemaName, TableName = table.TableName, RowCount = rowCount, IsTooLarge = true });
+                continue;
+            }
+
             var profile = await ProfileTableAsync(context, table.SchemaName, table.TableName, table.Columns, ct);
             profiles.Add(profile);
         }

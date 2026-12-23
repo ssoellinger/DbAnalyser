@@ -380,15 +380,17 @@ public class ServerAnalysisOrchestratorTests
                         new TableDependency
                         {
                             SchemaName = "dbo",
-                            TableName = "Orders",
-                            ExternalDatabase = "Shared" // points to another analyzed DB
-                        }
+                            TableName = "Report",
+                            DependsOn = ["Shared.dbo.Orders", "Gone.dbo.X"]
+                        },
+                        new TableDependency { SchemaName = "dbo", TableName = "Orders", ExternalDatabase = "Shared", ReferencedBy = ["dbo.Report"] },
+                        new TableDependency { SchemaName = "dbo", TableName = "X", ExternalDatabase = "Gone", ReferencedBy = ["dbo.Report"] }
                     ]
                 };
             }
             else
             {
-                result.Relationships = new RelationshipMap();
+                result.Relationships = new RelationshipMap { Dependencies = [new TableDependency { SchemaName = "dbo", TableName = "Orders" }] };
             }
         });
 
@@ -398,9 +400,13 @@ public class ServerAnalysisOrchestratorTests
             "Server=srv;Initial Catalog=master",
             ["relationships"]);
 
-        // ExternalDatabase should be cleared because "Shared" is in the analyzed set
-        var dep = Assert.Single(result.Relationships!.Dependencies);
-        Assert.Null(dep.ExternalDatabase);
+        // The real table takes the place of the one that was only known by name
+        var all = result.Relationships!.Dependencies.ToDictionary(d => d.FullName);
+        Assert.Equal(["Gone.dbo.X", "Sales.dbo.Report", "Shared.dbo.Orders"], all.Keys.Order());
+        Assert.False(all["Shared.dbo.Orders"].IsExternal);
+        Assert.Equal(["Sales.dbo.Report"], all["Shared.dbo.Orders"].ReferencedBy);
+        Assert.Equal(["Sales.dbo.Report"], all["Shared.dbo.Orders"].TransitiveImpact);
+        Assert.True(all["Gone.dbo.X"].IsExternal);
     }
 
     [Fact]
