@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseDbaFile } from '../api/dbaFile';
 import { readAnthropicStream, readOpenAiStream } from '../../electron/aiStream';
+
+vi.stubGlobal('window', {}); // the module looks for the API of Electron
+const { parseConnectionString } = await import('../components/connect/ConnectionForm');
 
 const file = (changes: object) => JSON.stringify({ version: 1, metadata: { databaseName: 'shop' }, result: { schema: { tables: [] } }, ...changes });
 
@@ -21,6 +24,12 @@ describe('parseDbaFile', () => {
     [file({ result: { schema: { tables: 5 } } }), 'schema.tables'],
     [file({ result: { qualityIssues: {} } }), 'qualityIssues'],
   ])('refuses %s', (content, message) => expect(() => parseDbaFile(content)).toThrow(message));
+});
+
+describe('parseConnectionString', () => {
+  it.each(['TrustServerCertificate=true', 'Trust Server Certificate=True', 'trustservercertificate=yes'])('reads %s', (setting) =>
+    expect(parseConnectionString(`Server=a;${setting}`).trustCertificate).toBe(true));
+  it('trusts no certificate by itself', () => expect(parseConnectionString('Server=a').trustCertificate).toBe(false));
 });
 
 /** Cut into pieces of 7 bytes, because the network does not care about lines or characters. */

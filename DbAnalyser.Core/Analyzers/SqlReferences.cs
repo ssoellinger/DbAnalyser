@@ -47,14 +47,14 @@ internal sealed partial class SqlReferences
         if (string.IsNullOrWhiteSpace(sql)) return [];
 
         var found = new HashSet<SqlReference>();
-        var (code, texts) = SplitTexts(sql);
+        var (code, texts) = SplitTexts(sql, _providerType == "postgresql");
         Collect(code, "");
         if (isPlSqlBlock) CollectPlSqlCalls(code, ownSchema, found);
         else if (_providerType == "postgresql") CollectCalls(code, ownSchema, found);
 
         foreach (var text in texts)
             if (text.Length > 10) // shorter ones are no SQL
-                Collect(SplitTexts(text).Code, " (dynamic)");
+                Collect(SplitTexts(text, _providerType == "postgresql").Code, " (dynamic)");
         return found;
 
         void Collect(string text, string suffix)
@@ -66,8 +66,10 @@ internal sealed partial class SqlReferences
                      next = NextSourceRegex().Match(text, next.Index + next.Length))
                     AddObject(next.Groups[1].Value, $"SQL: FROM/JOIN{suffix}");
             }
-            foreach (Match match in ChangeRegex().Matches(text))
-                AddObject(match.Groups[1].Value, $"SQL: INSERT/UPDATE/DELETE{suffix}");
+            // A message such as 'Could not delete orders' is no SQL
+            if (suffix.Length == 0 || SqlStartRegex().IsMatch(text))
+                foreach (Match match in ChangeRegex().Matches(text))
+                    AddObject(match.Groups[1].Value, $"SQL: INSERT/UPDATE/DELETE{suffix}");
             foreach (Match match in ExecRegex().Matches(text))
                 if (Resolve(Clean(match.Groups[1].Value), ownSchema, IsProgram) is { } program)
                     found.Add(program with { Via = $"SQL: EXEC{suffix}" });
@@ -138,7 +140,7 @@ internal sealed partial class SqlReferences
         }).ToArray();
 
     /// <summary>Separates the code from the texts in it and leaves out comments.</summary>
-    internal static (string Code, List<string> Texts) SplitTexts(string sql)
+    internal static (string Code, List<string> Texts) SplitTexts(string sql, bool isPostgreSql = false)
     {
         var code = new StringBuilder(sql.Length);
         var texts = new List<string>();
@@ -158,9 +160,12 @@ internal sealed partial class SqlReferences
             else if (c is '\'' or '"' or '[')
             {
                 var close = c == '[' ? ']' : c;
+                // Only E'it\'s' has escapes
+                var hasEscapes = isPostgreSql && c == '\'' && i > 0 && sql[i - 1] is ('E' or 'e')
+                    && (i == 1 || !(char.IsLetterOrDigit(sql[i - 2]) || sql[i - 2] is '_' or '$'));
                 var end = i + 1;
                 while (end < sql.Length && (sql[end] != close || (end + 1 < sql.Length && sql[end + 1] == close)))
-                    end += sql[end] == close ? 2 : 1;
+                    end += sql[end] == close || (hasEscapes && sql[end] == '\\') ? 2 : 1;
                 end = Math.Min(end, sql.Length);
                 if (c == '\'')
                 {
@@ -181,6 +186,10 @@ internal sealed partial class SqlReferences
         }
         return (code.ToString(), texts);
     }
+
+    /// <summary>A text with the start of a statement or, when it is put together from several texts, with the next part of one.</summary>
+    [GeneratedRegex(@"^[\s;(]*(?:SELECT|INSERT|UPDATE|DELETE|MERGE|TRUNCATE|WITH|EXEC|EXECUTE|DECLARE|SET|IF|BEGIN|END|CREATE|ALTER|DROP|FROM|JOIN|WHERE|USE)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SqlStartRegex();
 
     private const string Name = """(?:\[(?:[^\]]|\]\])+\]|"(?:[^"]|"")+"|[\w$#@]+)""";
     private const string FullName = $@"{Name}(?:\s*\.\s*{Name}|\s*\.(?=\s*\.)){{0,3}}";

@@ -51,7 +51,7 @@ public partial class QualityAnalyzer : IAnalyzer
         foreach (var fk in table.ForeignKeys.GroupBy(f => f.Name))
         {
             var columns = fk.Select(f => f.FromColumn).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (!table.Indexes.Any(idx => idx.Filter is null && columns.SetEquals(idx.Columns.Take(columns.Count))))
+            if (!table.Indexes.Any(idx => CanFindRows(idx.Filter, columns) && columns.SetEquals(idx.Columns.Take(columns.Count))))
             {
                 var names = string.Join(", ", fk.Select(f => f.FromColumn));
                 issues.Add(new QualityIssue(
@@ -63,6 +63,21 @@ public partial class QualityAnalyzer : IAnalyzer
             }
         }
     }
+
+    /// <summary>An index that only leaves out rows without a value finds every row that a foreign key can ask for.</summary>
+    private static bool CanFindRows(string? filter, HashSet<string> columns)
+    {
+        if (filter is null) return true;
+        var conditions = WhiteSpaceRegex().Replace(FilterQuotesRegex().Replace(filter, ""), " ").Trim();
+        return Regex.Split(conditions, " AND ", RegexOptions.IgnoreCase).All(condition =>
+            condition.EndsWith(" IS NOT NULL", StringComparison.OrdinalIgnoreCase) && columns.Contains(condition[..^" IS NOT NULL".Length]));
+    }
+
+    [GeneratedRegex(@"[()\[\]""]")]
+    private static partial Regex FilterQuotesRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhiteSpaceRegex();
 
     private void CheckNamingConventions(TableInfo table, string providerType, List<QualityIssue> issues)
     {

@@ -83,7 +83,8 @@ public class PostgreSqlPerformanceQueries : IPerformanceQueries
                   JOIN pg_am am ON am.oid = ic.relam
                   WHERE i.indrelid = c.conrelid
                     AND i.indisvalid
-                    AND i.indpred IS NULL -- covers all rows
+                    -- covers all rows, or all that have a value
+                    AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) = '(' || key.quoted_columns || ' IS NOT NULL)')
                     AND am.amname IN ('btree', 'hash')
                     AND (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey)
             ORDER BY n.nspname, t.relname, c.conname

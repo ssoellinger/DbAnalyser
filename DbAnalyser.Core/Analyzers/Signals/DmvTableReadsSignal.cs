@@ -14,6 +14,10 @@ public class DmvTableReadsSignal : IUsageSignal
 
         var rows = await context.PerformanceQueries.GetTableUsageStatsAsync(context.Provider, ct);
 
+        // Profiling reads a table completely for each column, sometimes more than once, and the database counts that too
+        var ownReads = (result.Schema?.Tables ?? []).DistinctBy(t => $"{t.SchemaName}.{t.TableName}", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(t => $"{t.SchemaName}.{t.TableName}", t => 5 * (t.Columns.Count + 1), StringComparer.OrdinalIgnoreCase);
+
         foreach (var row in rows)
         {
             var objectName = $"{row.SchemaName}.{row.TableName}";
@@ -21,6 +25,11 @@ public class DmvTableReadsSignal : IUsageSignal
             if (row.Evidence is not null)
             {
                 results.Add(new SignalResult(objectName, row.ObjectType, 1.0, row.Evidence));
+            }
+            else if (row.TotalReads > 0 && row.TotalReads <= ownReads.GetValueOrDefault(objectName))
+            {
+                results.Add(new SignalResult(objectName, "Table", 0,
+                    $"Table has only {row.TotalReads:N0} reads since server start, which may come from an analysis like this one"));
             }
             else if (row.TotalReads > 0)
             {

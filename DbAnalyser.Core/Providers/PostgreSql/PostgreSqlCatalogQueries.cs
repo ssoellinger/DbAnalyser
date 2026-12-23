@@ -146,8 +146,9 @@ public class PostgreSqlCatalogQueries : ICatalogQueries
             CROSS JOIN LATERAL unnest(k.conkey, k.confkey) WITH ORDINALITY AS pair(from_number, to_number, position)
             JOIN pg_attribute from_a ON from_a.attrelid = k.conrelid AND from_a.attnum = pair.from_number
             JOIN pg_attribute to_a ON to_a.attrelid = k.confrelid AND to_a.attnum = pair.to_number
-            -- a partition only repeats the foreign keys of its table
-            WHERE k.contype = 'f' AND k.conparentid = 0
+            -- a foreign key to a table with partitions is there again for each of them
+            WHERE k.contype = 'f' AND NOT EXISTS (
+                SELECT 1 FROM pg_constraint whole WHERE whole.oid = k.conparentid AND whole.conrelid = k.conrelid)
               AND from_n.nspname NOT IN ('pg_catalog', 'information_schema')
             ORDER BY from_schema, from_table, fk_name, pair.position
             """, ct);

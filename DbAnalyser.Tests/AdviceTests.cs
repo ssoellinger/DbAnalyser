@@ -93,10 +93,23 @@ public class AdviceTests
         Assert.Equal(isReported, (await QualityAsync("sqlserver", table)).Any(i => i.Description.Contains("has no index")));
     }
 
+    [Theory]
+    [InlineData("([A] IS NOT NULL)", false)]
+    [InlineData("(\"A\" IS NOT NULL)", false)]
+    [InlineData("([A]>(5))", true)]
+    [InlineData("([B] IS NOT NULL)", true)]
+    public async Task ForeignKeyIndex_MayLeaveOutEmptyValues(string filter, bool isReported)
+    {
+        var table = new TableInfo("dbo", "T", [Column("A"), Column("B")], [new IndexInfo("IX", "NONCLUSTERED", false, false, ["A"]) { Filter = filter }],
+            [new ForeignKeyInfo("FK", "dbo", "T", "A", "dbo", "P", "Id", "NO ACTION", "NO ACTION")]);
+        Assert.Equal(isReported, (await QualityAsync("sqlserver", table)).Any(i => i.Description.Contains("has no index")));
+    }
+
     // ── Usage ──
 
     [Theory]
-    [InlineData(5, 2, UsageLevel.Active)]    // read, even though it has few rows and the server runs only since yesterday
+    [InlineData(50, 2, UsageLevel.Active)]   // read, even though it has few rows and the server runs only since yesterday
+    [InlineData(5, 200, UsageLevel.Unknown)] // profiling the table counts as reading it
     [InlineData(0, 2, UsageLevel.Unknown)]   // rows alone say nothing
     public async Task Usage_IsNotJudgedByTheNumberOfRows(long reads, int days, UsageLevel expected)
     {
@@ -158,6 +171,8 @@ public class AdviceTests
     [InlineData("SELECT * FROM dbo.Orders", "dbo.Orders")]
     [InlineData("-- FROM Orders\nSELECT 1 /* JOIN dbo.Orders */", "")]
     [InlineData("SELECT 'copied from Orders yesterday' FROM [Order Details]", "dbo.Order Details,sales.Orders")] // a text may be SQL
+    [InlineData("RAISERROR('Could not delete Orders, because it is used', 16, 1)", "")]
+    [InlineData("SET @s = 'SELECT 1; ' + '  DELETE FROM dbo.Orders WHERE A = ' + @a", "dbo.Orders")]
     [InlineData("SELECT * FROM dbo.Orders o, [dbo].[Order Details] AS d", "dbo.Order Details,dbo.Orders")]
     [InlineData("EXEC('UPDATE dbo.Orders SET A = 1')", "dbo.Orders")]
     [InlineData("INSERT dbo.Orders SELECT 1", "dbo.Orders")]
@@ -189,7 +204,7 @@ public class AdviceTests
             Functions =
             [
                 new FunctionInfo("public", "total", "", "", null),
-                new FunctionInfo("app", "f", "", "BEGIN UPDATE orders SET a = total(1); DELETE FROM ONLY \"Order Lines\"; END", null)
+                new FunctionInfo("app", "f", "", "BEGIN RAISE NOTICE E'it\\'s fine'; UPDATE orders SET a = total(1); DELETE FROM ONLY \"Order Lines\"; END", null)
             ]
         };
         var found = (await RelationshipsAsync("postgresql", schema)).ViewDependencies.Select(d => d.ToName).Order(StringComparer.Ordinal);

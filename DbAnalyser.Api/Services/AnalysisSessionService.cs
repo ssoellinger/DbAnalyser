@@ -260,7 +260,10 @@ public class AnalysisSessionService : IAsyncDisposable
                     if (dbResult.UsageAnalysis is not null)
                     {
                         foreach (var obj in dbResult.UsageAnalysis.Objects)
+                        {
                             obj.DatabaseName = database;
+                            obj.ObjectName = $"{database}.{obj.ObjectName}"; // as in the analysis of all databases
+                        }
                     }
 
                     // Stamp DatabaseName on profiles

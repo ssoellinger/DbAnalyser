@@ -52,7 +52,8 @@ export function AiSettings({ open, onClose, onSaved }: AiSettingsProps) {
       // Set up a one-shot listener for the test response
       const result = await new Promise<{ ok: boolean; message: string }>((resolve) => {
         let gotText = false;
-        const cleanup = window.electronAPI!.onAiChunk((chunk) => {
+        const cleanup = () => { stopListening(); clearTimeout(timeout); };
+        const stopListening = window.electronAPI!.onAiChunk((chunk) => {
           if (chunk.error) {
             cleanup();
             resolve({ ok: false, message: chunk.error });
@@ -76,7 +77,7 @@ export function AiSettings({ open, onClose, onSaved }: AiSettingsProps) {
         });
 
         // Timeout after 30s
-        setTimeout(() => {
+        const timeout = setTimeout(() => {
           cleanup();
           window.electronAPI?.aiStop();
           resolve({ ok: false, message: 'Connection timed out (30s)' });

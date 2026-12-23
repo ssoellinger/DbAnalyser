@@ -69,16 +69,17 @@ export function parseConnectionString(cs: string, providerType = 'sqlserver'): C
     if (eq < 0) continue;
     const key = pair.substring(0, eq).trim().toLowerCase();
     const val = pair.substring(eq + 1).trim();
+    const isOn = ['true', 'yes'].includes(val.toLowerCase());
     if (key === 'server' || key === 'data source' || key === 'host') fields.server = val;
     else if (key === 'port') fields.port = val;
     else if (key === 'database' || key === 'initial catalog') fields.database = val;
     else if (key === 'user id' || key === 'uid' || key === 'username') { fields.username = val; fields.authMode = 'sql'; }
     else if (key === 'password' || key === 'pwd') { fields.password = val; fields.authMode = 'sql'; }
     else if (key === 'trusted_connection' || key === 'integrated security') {
-      if (val.toLowerCase() === 'true' || val.toLowerCase() === 'sspi') fields.authMode = 'windows';
+      if (isOn || val.toLowerCase() === 'sspi') fields.authMode = 'windows';
     }
-    else if (key === 'encrypt') fields.encrypt = val.toLowerCase() === 'true';
-    else if (key === 'trustservercertificate') fields.trustCertificate = val.toLowerCase() === 'true';
+    else if (key === 'encrypt') fields.encrypt = isOn || ['mandatory', 'strict'].includes(val.toLowerCase());
+    else if (key.replaceAll(' ', '') === 'trustservercertificate') fields.trustCertificate = isOn;
   }
   return fields;
 }
