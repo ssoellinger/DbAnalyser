@@ -116,34 +116,29 @@ public class PostgreSqlProvider : IDbProvider
                 messages.Add(e.Notice.MessageText);
         };
 
-        if (maxRows < int.MaxValue && SqlScript.IsPlainQuery(sql, "postgresql"))
-        {
-            // Stopping early undoes what the query wrote. The SQL does not show whether a view calls a function
-            // that writes, but in a read-only transaction the database does
-            try
-            {
-                await using var readOnly = await conn.BeginTransactionAsync(ct);
-                await using (var readOnlyCmd = new NpgsqlCommand("SET TRANSACTION READ ONLY", conn, readOnly))
-                    await readOnlyCmd.ExecuteNonQueryAsync(ct);
-                return await ReadAsync(stopEarly: true);
-            }
-            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ReadOnlySqlTransaction)
-            {
-                messages.Clear();
-            }
-        }
-        return await ReadAsync(stopEarly: false);
+        var stopEarly = maxRows < int.MaxValue && SqlScript.IsPlainQuery(sql, "postgresql") && !await ViewsMayWriteAsync(conn, ct);
 
-        async Task<QueryExecutionResult> ReadAsync(bool stopEarly)
-        {
-            await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = timeoutSeconds };
-            await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-            var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct, stopEarly ? cmd.Cancel : null);
+        await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = timeoutSeconds };
+        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
+        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct, stopEarly ? cmd.Cancel : null);
 
-            ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+        ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
 
-            return new QueryExecutionResult(results, messages);
-        }
+        return new QueryExecutionResult(results, messages);
+    }
+
+    /// <summary>
+    /// Stopping a query early undoes what it wrote. The SQL does not show whether a view in it calls a function
+    /// that writes, so no query is stopped as long as there is any such view. Only volatile functions can write.
+    /// </summary>
+    private static async Task<bool> ViewsMayWriteAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_depend d JOIN pg_proc p ON p.oid = d.refobjid
+                WHERE d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_proc'::regclass AND p.provolatile = 'v')
+            """, conn);
+        return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
     public async Task<string> BeginTransactionAsync(string connectionString, CancellationToken ct = default)

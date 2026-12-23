@@ -174,7 +174,7 @@ public static class AnalysisEndpoints
             var connStr = sessionService.GetConnectionString(sessionId, request.Database) ?? provider.ConnectionString;
             var transaction = sessionService.GetActiveTransaction(sessionId);
             if (request.InTransaction && transaction is null && !request.ShowPlan)
-                return Results.BadRequest(new { error = "The transaction is no longer open, so nothing was run. What was changed in it is rolled back." });
+                return Results.BadRequest(new { error = "The transaction is no longer open, so nothing was run." });
             if (transaction is { Database: not null } && !string.IsNullOrWhiteSpace(request.Database) && !request.ShowPlan
                 && !string.Equals(transaction.Database, request.Database, StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = $"The open transaction belongs to {transaction.Database}, but {request.Database} is selected. Commit or roll back first." });

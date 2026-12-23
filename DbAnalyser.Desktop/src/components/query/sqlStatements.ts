@@ -157,7 +157,11 @@ export function getStatementAtCursor(text: string, cursorPos: number, provider =
   const parts = split(text, provider).filter((p) => p.hasCode);
   let index = parts.findIndex((p) => cursorPos <= p.reach);
   if (index < 0) index = parts.length - 1;
-  else if (index > 0 && !text.slice(parts[index].start, cursorPos + 1).trim()) index--;
+  else if (index > 0) {
+    // The indentation of a line belongs to what is written on it
+    const endOfLine = text.indexOf('\n', cursorPos);
+    if (!text.slice(parts[index].start, endOfLine < 0 ? text.length : endOfLine).trim()) index--;
+  }
   const part = parts[index];
   return part ? text.slice(part.start, part.end).trim() : '';
 }

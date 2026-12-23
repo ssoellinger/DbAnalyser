@@ -357,6 +357,7 @@ describe('getStatementAtCursor finds the real end of a statement', () => {
     expect(at(text, '\n-- all')).toBe('DELETE FROM a;');
     expect(at(text, 'l of it')).toContain('DROP TABLE b;');
     expect(getStatementAtCursor('SELECT 1; SELECT 2;', 12)).toBe('SELECT 2;');
+    expect(getStatementAtCursor('UPDATE a SET x = 1;\n    SELECT 2;', 20)).toBe('SELECT 2;');
   });
 
   it('knows the quotes of PostgreSQL and Oracle', () => {

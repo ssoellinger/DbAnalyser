@@ -182,13 +182,20 @@ export function QueryPage() {
   }, [executionStartTime]);
 
   // ── Execute ──
+  const transactionRef = useRef(transaction);
+  transactionRef.current = transaction;
+
   // The database can end a transaction on its own, so its state always comes from there
   const refreshTransaction = useCallback(async () => {
-    if (!sessionId || isFileSession) return;
+    if (!sessionId || isFileSession) return null;
     try {
       const { isOpen, hasFailed, database } = await api.getTransaction(sessionId);
-      setTransaction(isOpen ? { database: database ?? '', hasFailed } : null);
-    } catch { /* the next query will show what is wrong */ }
+      const current = isOpen ? { database: database ?? '', hasFailed } : null;
+      setTransaction(current);
+      return current;
+    } catch {
+      return transactionRef.current; // the next query will show what is wrong
+    }
   }, [sessionId, isFileSession, setTransaction]);
   useEffect(() => { refreshTransaction(); }, [refreshTransaction]);
 
@@ -251,7 +258,10 @@ export function QueryPage() {
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setResponse({ resultSets: [], elapsedMs: 0, error: 'The query was cancelled.' }, tabId);
+        const current = transaction && await refreshTransaction();
+        const consequence = !transaction ? '' : !current ? ' This ended the transaction, what was changed in it is rolled back.'
+          : current.hasFailed ? ' The transaction can only be rolled back now.' : ' The transaction is still open.';
+        setResponse({ resultSets: [], elapsedMs: 0, error: `The query was cancelled.${consequence}` }, tabId);
         return;
       }
       const msg = err instanceof Error ? err.message : 'Query failed';
@@ -387,7 +397,7 @@ export function QueryPage() {
     // Restore the target tab's database
     const targetTab = tabs.find((t) => t.id === id);
     if (targetTab) restoreDatabase(targetTab);
-  }, [activeTabId, saveCurrentTabSql, tabs]);
+  }, [activeTabId, saveCurrentTabSql, tabs, restoreDatabase]);
 
   // ── Save/Load queries ──
   const saveCurrentQuery = useCallback(() => {

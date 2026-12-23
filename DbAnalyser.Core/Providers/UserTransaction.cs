@@ -46,7 +46,9 @@ public sealed class UserTransaction(IDbProvider provider, string id, string? dat
                 await RefreshStateAsync();
                 if (ct.IsCancellationRequested || State == TransactionState.Active) throw;
                 throw new InvalidOperationException(ex.Message + (State == TransactionState.Ended
-                    ? "\nThe database has ended the transaction. What was changed in it is rolled back."
+                    ? "\nThe transaction has ended. " + (sql.Contains("COMMIT", StringComparison.OrdinalIgnoreCase)
+                        ? "Check whether its changes were saved before you run them again."
+                        : "What was changed in it is rolled back.")
                     : "\nAfter this error the transaction can only be rolled back."), ex);
             }
 

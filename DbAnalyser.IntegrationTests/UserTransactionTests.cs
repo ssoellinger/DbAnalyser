@@ -10,7 +10,7 @@ public class UserTransactionTests
     /// <summary>Only uses temporary tables, because the configured server may be a real one.</summary>
     [SqlServerFact]
     public Task SqlServer_NothingRunsAfterAnErrorEndedTheTransaction() =>
-        AssertNothingRunsAfterAsync("SELECT CAST('x' AS date)", "has ended the transaction");
+        AssertNothingRunsAfterAsync("SELECT CAST('x' AS date)", "is rolled back");
 
     [SqlServerFact]
     public Task SqlServer_NothingRunsAfterARollbackInTheSql() => AssertNothingRunsAfterAsync("ROLLBACK", null);
@@ -31,6 +31,10 @@ public class UserTransactionTests
         await Assert.ThrowsAsync<InvalidOperationException>(transaction.CommitAsync);
         await Assert.ThrowsAsync<InvalidOperationException>(transaction.RollbackAsync);
     }
+
+    [SqlServerFact]
+    public Task SqlServer_DoesNotClaimARollbackAfterACommitInTheSql() =>
+        AssertNothingRunsAfterAsync("COMMIT; SELECT * FROM does_not_exist", "Check whether");
 
     [SqlServerFact]
     public async Task SqlServer_CommitDoesNotDisturbARunningStatement()
