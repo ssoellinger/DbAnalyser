@@ -386,6 +386,8 @@ export interface QueryResultSet {
   truncated: boolean;
   /** Positions of the columns with binary values, which are written as 0x00FF. */
   binaryColumns?: number[] | null;
+  /** Positions of the columns with numbers that are too long for JavaScript, which are written as text. */
+  longNumberColumns?: number[] | null;
 }
 
 export interface QueryResponse {

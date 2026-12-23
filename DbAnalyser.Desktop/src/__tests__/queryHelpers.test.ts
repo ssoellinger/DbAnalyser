@@ -1,10 +1,10 @@
 import type { QueryResultSet } from '../api/types';
 import { describe, it, expect } from 'vitest';
 import {
-  getStatementAtCursor,
   generateSelectTop, generateSelectCount,
-  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase, quoteName, resultSetToInsert,
+  generateInsertTemplate, generateColumnList, generateTableRef, generateExec, generateRunJob, groupByDatabase, quoteName, resultSetToInsert, compareNumbers,
 } from '../components/query/queryHelpers';
+import { getStatementAtCursor } from '../components/query/sqlStatements';
 import type { TableInfo } from '../api/types';
 
 // Helper to create a minimal TableInfo
@@ -305,5 +305,84 @@ describe('getStatementAtCursor for Oracle', () => {
 
   it('does not treat a division as a separator', () => {
     expect(getStatementAtCursor('SELECT 4 / 2 FROM dual', 3, 'oracle')).toBe('SELECT 4 / 2 FROM dual');
+  });
+});
+
+describe('getStatementAtCursor finds the real end of a statement', () => {
+  const at = (text: string, marker: string, provider = 'sqlserver') => getStatementAtCursor(text, text.indexOf(marker), provider);
+
+  it('ignores semicolons in comments, texts and names', () => {
+    const update = 'UPDATE K SET A = 1 -- old; new\nWHERE Id = 2;';
+    expect(at(`${update}\nSELECT 2;`, 'UPDATE')).toBe(update);
+    for (const sql of ["DELETE FROM K WHERE A = 'x; y''; z' AND Id = 1;", 'DELETE FROM [a;b]]c] WHERE Id = 1;', 'DELETE FROM K /* a; /* b; */ c; */ WHERE Id = 1;']) {
+      expect(at(`${sql} SELECT 2;`, 'DELETE')).toBe(sql);
+    }
+  });
+
+  it('runs only the statement when there is a GO as well', () => {
+    const text = 'SELECT 1; DELETE FROM K;\nGO 5 -- again\nSELECT 2;\ngo\nSELECT 3';
+    expect(at(text, '1;')).toBe('SELECT 1;');
+    expect(at(text, 'K;')).toBe('DELETE FROM K;');
+    expect(at(text, '2;')).toBe('SELECT 2;');
+    expect(at(text, '3')).toBe('SELECT 3');
+    expect(at("SELECT '\nGO\n'", 'SELECT')).toBe("SELECT '\nGO\n'");
+  });
+
+  it('keeps blocks and procedures together', () => {
+    const block = 'IF 1 = 1 BEGIN SELECT CASE WHEN 1 = 1 THEN 1 END; SELECT 2; END; ELSE SELECT 3;';
+    expect(at(`${block} SELECT 4;`, '2;')).toBe(block);
+    const procedure = 'CREATE OR ALTER PROCEDURE p AS\nSELECT 1;\nSELECT 2;';
+    expect(at(`${procedure}\nGO\nSELECT 3;`, '1;')).toBe(procedure);
+    expect(at('BEGIN TRAN; DELETE FROM K; COMMIT;', 'DELETE')).toBe('DELETE FROM K;');
+  });
+
+  it('ends a block without a semicolon', () => {
+    const block = 'IF 1 = 1\nBEGIN\n  SELECT 1;\nEND';
+    expect(at(`${block}\nDELETE FROM b;`, '1;')).toBe(block);
+    expect(at(`${block}\nDELETE FROM b;`, 'DELETE')).toBe('DELETE FROM b;');
+    const loop = 'WHILE 1 = 1 BEGIN; UPDATE a SET b = 1; BREAK; END;';
+    expect(at(loop, 'UPDATE')).toBe(loop);
+    const attempt = 'BEGIN TRY SELECT 1; END TRY BEGIN CATCH ;THROW 50000, \'x\', 1; END CATCH';
+    expect(at(`${attempt}\nDELETE FROM b;`, '1;')).toBe(attempt);
+    expect(at(`${attempt}\nDELETE FROM b;`, 'DELETE')).toBe('DELETE FROM b;');
+    const either = 'IF 1 = 1 BEGIN SELECT 1; END ELSE BEGIN SELECT 2; END';
+    expect(at(`${either} SELECT 3;`, '1;')).toBe(either);
+  });
+
+  it('stays with the statement before until the next one begins', () => {
+    const text = 'DELETE FROM a; -- tidy\n\n-- all of it\nDROP TABLE b;';
+    expect(at(text, ' -- tidy')).toBe('DELETE FROM a;');
+    expect(at(text, 'dy')).toBe('DELETE FROM a;');
+    expect(at(text, '\n\n')).toBe('DELETE FROM a;');
+    expect(at(text, '\n-- all')).toBe('DELETE FROM a;');
+    expect(at(text, 'l of it')).toContain('DROP TABLE b;');
+    expect(getStatementAtCursor('SELECT 1; SELECT 2;', 12)).toBe('SELECT 2;');
+  });
+
+  it('knows the quotes of PostgreSQL and Oracle', () => {
+    const fn = 'CREATE FUNCTION f() RETURNS int AS $x$ BEGIN; RETURN 1; END; $x$ LANGUAGE plpgsql;';
+    expect(at(`${fn} SELECT 2;`, 'RETURN 1', 'postgresql')).toBe(fn);
+    expect(at("SELECT E'it\\'s; x'; SELECT 2;", 'SELECT', 'postgresql')).toBe("SELECT E'it\\'s; x';");
+    expect(at('BEGIN; DELETE FROM k; COMMIT;', 'DELETE', 'postgresql')).toBe('DELETE FROM k;');
+    expect(at("SELECT q'[it's; x]' FROM dual; SELECT 2 FROM dual;", 'SELECT', 'oracle')).toBe("SELECT q'[it's; x]' FROM dual;");
+  });
+
+  it('takes the statement before when the cursor is behind the last one', () => {
+    expect(getStatementAtCursor('SELECT 1;\n\n-- end\n', 14)).toBe('SELECT 1;');
+    expect(getStatementAtCursor(' \n-- nothing', 3)).toBe('');
+  });
+});
+
+describe('compareNumbers', () => {
+  it('sorts numbers and texts together', () => {
+    const values = [2, '0.33333333333333333333', null, 0.5, '-9007199254740993', -5, '9007199254740993', '9007199254740992'];
+    expect([...values].sort(compareNumbers)).toEqual([null, '-9007199254740993', -5, '0.33333333333333333333', 0.5, 2, '9007199254740992', '9007199254740993']);
+  });
+});
+
+describe('resultSetToInsert with long numbers', () => {
+  it('does not put quotes around them', () => {
+    const sql = resultSetToInsert({ columns: ['Id', 'Code'], rows: [['9007199254740993', '12']], totalRowsReturned: 1, truncated: false, longNumberColumns: [0] }, 'sqlserver');
+    expect(sql).toContain("(9007199254740993, '12')");
   });
 });

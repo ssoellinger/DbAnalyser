@@ -1,11 +1,13 @@
 import * as signalR from '@microsoft/signalr';
 import type { AnalysisResult, ConnectResult, AnalysisProgress, QueryResponse } from './types';
 
-const API_BASE = `http://localhost:${(window as any).electronAPI?.apiPort ?? 5174}`;
+const API_BASE = `http://localhost:${window.electronAPI?.apiPort ?? 5174}`;
+/** Only this window knows it, so that no other program or website can use the API. */
+const API_TOKEN = window.electronAPI?.apiToken ?? '';
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_TOKEN}` },
     ...options,
   });
   if (!res.ok) {
@@ -46,12 +48,13 @@ export const api = {
     request<{ message: string }>('/api/disconnect', {
       method: 'POST',
       body: JSON.stringify({ sessionId }),
+      keepalive: true, // also when the window is being closed
     }),
 
-  executeQuery: (sessionId: string, sql: string, maxRows?: number, timeoutSeconds?: number, database?: string, showPlan?: boolean, showStats?: boolean, signal?: AbortSignal) =>
+  executeQuery: (sessionId: string, sql: string, maxRows?: number, timeoutSeconds?: number, database?: string, showPlan?: boolean, showStats?: boolean, signal?: AbortSignal, inTransaction?: boolean) =>
     request<QueryResponse>(`/api/query/${sessionId}`, {
       method: 'POST',
-      body: JSON.stringify({ sql, maxRows, timeoutSeconds, database: database || undefined, showPlan: showPlan || false, showStats: showStats || false }),
+      body: JSON.stringify({ sql, maxRows, timeoutSeconds, database: database || undefined, showPlan: showPlan || false, showStats: showStats || false, inTransaction: inTransaction || false }),
       signal,
     }),
 
@@ -63,6 +66,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ database: database || undefined }),
     }),
+
+  getTransaction: (sessionId: string) =>
+    request<{ isOpen: boolean; hasFailed: boolean; database: string | null }>(`/api/query/${sessionId}/transaction`),
 
   commitTransaction: (sessionId: string) =>
     request<{ message: string }>(`/api/query/${sessionId}/transaction/commit`, {
@@ -79,7 +85,7 @@ export const api = {
 
 export function createSignalRConnection() {
   const connection = new signalR.HubConnectionBuilder()
-    .withUrl(`${API_BASE}/hubs/analysis`, { withCredentials: false })
+    .withUrl(`${API_BASE}/hubs/analysis`, { withCredentials: false, accessTokenFactory: () => API_TOKEN })
     .withAutomaticReconnect()
     .build();
 

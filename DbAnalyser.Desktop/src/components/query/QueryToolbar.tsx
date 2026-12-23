@@ -1,4 +1,5 @@
 import type { QueryHistoryEntry } from '../../api/types';
+import type { OpenTransaction } from '../../hooks/useStore';
 import type { SavedQuery } from './queryHelpers';
 import { MAX_ROWS_OPTIONS } from './queryHelpers';
 
@@ -14,7 +15,7 @@ interface QueryToolbarProps {
   showSaved: boolean;
   showHistory: boolean;
   hasSchema: boolean;
-  transactionState: 'none' | 'active';
+  transaction: OpenTransaction | null;
   onExecute: () => void;
   onExecutePlan: () => void;
   onExecuteIoStats: () => void;
@@ -41,7 +42,7 @@ interface QueryToolbarProps {
 
 export function QueryToolbar({
   isExecuting, providerType, maxRows, timeoutSeconds, selectedDb, databases,
-  savedQueries, history, showSaved, showHistory, hasSchema, transactionState,
+  savedQueries, history, showSaved, showHistory, hasSchema, transaction,
   onExecute, onExecutePlan, onExecuteIoStats, onCancel, onFormat,
   onSetMaxRows, onSetTimeout, onSetSelectedDb,
   onSave, onToggleSaved, onLoadQuery, onDeleteSavedQuery,
@@ -72,7 +73,7 @@ export function QueryToolbar({
       )}
 
       {/* Transaction controls */}
-      {transactionState === 'none' ? (
+      {!transaction ? (
         <button onClick={onBeginTransaction} disabled={isExecuting}
           className="px-2 py-1 text-xs rounded border border-border text-text-secondary hover:text-text-primary hover:bg-bg-hover disabled:opacity-50 transition-colors"
           title="Begin a new transaction">
@@ -80,7 +81,7 @@ export function QueryToolbar({
         </button>
       ) : (
         <>
-          <button onClick={onCommitTransaction} disabled={isExecuting}
+          <button onClick={onCommitTransaction} disabled={isExecuting || transaction.hasFailed}
             className="px-2 py-1 text-xs rounded border border-green-600 text-green-400 hover:bg-green-600/10 disabled:opacity-50 transition-colors"
             title="Commit the active transaction">
             COMMIT
@@ -90,8 +91,9 @@ export function QueryToolbar({
             title="Rollback the active transaction">
             ROLLBACK
           </button>
-          <span className="px-2 py-0.5 text-xs rounded bg-amber-600/20 text-amber-400 border border-amber-600/40">
-            Transaction Active
+          <span className="px-2 py-0.5 text-xs rounded bg-amber-600/20 text-amber-400 border border-amber-600/40"
+            title={transaction.hasFailed ? 'PostgreSQL does not commit a transaction after an error or a cancelled statement' : undefined}>
+            Transaction {transaction.hasFailed ? 'failed, only ROLLBACK is possible' : 'Active'}{transaction.database && ` in ${transaction.database}`}
           </span>
         </>
       )}
@@ -156,6 +158,8 @@ export function QueryToolbar({
         <label className="flex items-center gap-1.5 text-xs text-text-secondary ml-1 flex-shrink-0">
           DB:
           <select value={selectedDb} onChange={(e) => onSetSelectedDb(e.target.value)}
+            disabled={transaction?.database === selectedDb}
+            title={transaction?.database === selectedDb ? 'Commit or roll back the transaction first' : undefined}
             className="bg-bg-primary border border-border rounded px-1.5 py-0.5 text-xs text-text-primary max-w-[150px]">
             {databases.map((db) => <option key={db} value={db}>{db}</option>)}
           </select>

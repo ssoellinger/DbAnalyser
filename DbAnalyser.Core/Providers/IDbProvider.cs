@@ -70,6 +70,9 @@ public interface IDbProvider : IAsyncDisposable
         throw new NotSupportedException("Transactions not supported by this provider.");
     }
 
+    /// <summary>Asks the database whether a transaction is still open.</summary>
+    Task<TransactionState> GetTransactionStateAsync(string txnId) => Task.FromResult(TransactionState.Active);
+
     /// <summary>Rollback all open transactions (for cleanup).</summary>
     Task RollbackAllTransactionsAsync()
     {

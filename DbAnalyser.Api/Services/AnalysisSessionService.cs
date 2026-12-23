@@ -418,7 +418,7 @@ public class AnalysisSessionService : IAsyncDisposable
         }
     }
 
-    public ActiveTransaction? GetActiveTransaction(string sessionId) =>
+    public UserTransaction? GetActiveTransaction(string sessionId) =>
         _sessions.TryGetValue(sessionId, out var session) ? session.Transaction : null;
 
     /// <summary>Keeps the session from being cleaned up as idle until the returned object is disposed.</summary>
@@ -456,34 +456,21 @@ public class AnalysisSessionService : IAsyncDisposable
             : session.ConnectionString;
 
         var txnId = await session.Provider.BeginTransactionAsync(connStr, ct);
-        session.Transaction = new ActiveTransaction(txnId, string.IsNullOrWhiteSpace(database) ? null : database);
+        session.Transaction = new UserTransaction(session.Provider, txnId, string.IsNullOrWhiteSpace(database) ? null : database);
         return txnId;
     }
 
-    public async Task CommitTransactionAsync(string sessionId)
+    public Task CommitTransactionAsync(string sessionId) => GetOpenTransaction(sessionId).CommitAsync();
+
+    public Task RollbackTransactionAsync(string sessionId) => GetOpenTransaction(sessionId).RollbackAsync();
+
+    private UserTransaction GetOpenTransaction(string sessionId)
     {
         if (!_sessions.TryGetValue(sessionId, out var session))
             throw new InvalidOperationException($"Session '{sessionId}' not found.");
 
-        if (session.Transaction is not { } transaction)
-            throw new InvalidOperationException("No active transaction.");
-
         session.LastActivityUtc = DateTime.UtcNow;
-        session.Transaction = null; // also if it fails: the connection is closed then, which rolls back
-        await session.Provider.CommitTransactionAsync(transaction.Id);
-    }
-
-    public async Task RollbackTransactionAsync(string sessionId)
-    {
-        if (!_sessions.TryGetValue(sessionId, out var session))
-            throw new InvalidOperationException($"Session '{sessionId}' not found.");
-
-        if (session.Transaction is not { } transaction)
-            throw new InvalidOperationException("No active transaction.");
-
-        session.LastActivityUtc = DateTime.UtcNow;
-        session.Transaction = null;
-        await session.Provider.RollbackTransactionAsync(transaction.Id);
+        return session.Transaction ?? throw new InvalidOperationException("The transaction is no longer open.");
     }
 
     public async Task DisconnectAsync(string sessionId)
@@ -588,13 +575,15 @@ public class AnalysisSessionService : IAsyncDisposable
         public bool IsServerMode { get; init; }
         public string ConnectionString { get; init; } = string.Empty;
         public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
-        public ActiveTransaction? Transaction { get; set; }
+        private UserTransaction? _transaction;
+        public UserTransaction? Transaction
+        {
+            get => _transaction is { State: not TransactionState.Ended } open ? open : null;
+            set => _transaction = value;
+        }
         public int RunningCalls;
     }
 }
-
-/// <param name="Database">Where it was started, or null for the default database of the connection.</param>
-public record ActiveTransaction(string Id, string? Database);
 
 public record ConnectResult(
     string SessionId,

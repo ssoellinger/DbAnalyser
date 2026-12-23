@@ -21,12 +21,13 @@ import { IoStatsView, hasIoStats } from './IoStatsView';
 import { useStore } from '../../hooks/useStore';
 import { api } from '../../api/client';
 import type { QueryResponse, QueryHistoryEntry } from '../../api/types';
+import { getStatementAtCursor } from './sqlStatements';
 import {
-  MAX_ROWS_OPTIONS, MAX_HISTORY, MIN_EDITOR_HEIGHT, MIN_RESULTS_HEIGHT,
+  MAX_HISTORY, MAX_HISTORY_SQL, MIN_EDITOR_HEIGHT, MIN_RESULTS_HEIGHT,
   historyKey, savedQueriesKey, queryTabsKey,
   loadHistory, saveHistory, loadSavedQueries, saveSavedQueries,
   loadQueryTabs, saveQueryTabs,
-  getStatementAtCursor, buildSqlSchema,
+  buildSqlSchema,
   type QueryTab, type SavedQuery, type ResultsView,
 } from './queryHelpers';
 
@@ -70,8 +71,12 @@ export function QueryPage() {
 
   const [maxRows, setMaxRows] = useState(1000);
   const [timeoutSeconds, setTimeoutSeconds] = useState(30);
-  const [response, setResponse] = useState<QueryResponse | null>(null);
-  const [isExecuting, setIsExecuting] = useState(false);
+  const [responses, setResponses] = useState<Record<string, QueryResponse | null>>({});
+  const response = responses[activeTabId] ?? null;
+  const setResponse = useCallback((next: QueryResponse | null, tabId = activeTabId) =>
+    setResponses((prev) => ({ ...prev, [tabId]: next })), [activeTabId]);
+  const [executingTabId, setExecutingTabId] = useState<string | null>(null);
+  const isExecuting = executingTabId !== null;
   const [activeResultTab, setActiveResultTab] = useState(0);
   const [resultsView, setResultsView] = useState<ResultsView>('results');
   const [history, setHistory] = useState<QueryHistoryEntry[]>(() => loadHistory(hKey));
@@ -86,7 +91,8 @@ export function QueryPage() {
   const [executionStartTime, setExecutionStartTime] = useState<number | null>(null);
   const [elapsedDisplay, setElapsedDisplay] = useState('');
   const [pinnedResults, setPinnedResults] = useState<PinnedResult[]>([]);
-  const [transactionState, setTransactionState] = useState<'none' | 'active'>('none');
+  const transaction = useStore((s) => s.transaction);
+  const setTransaction = useStore((s) => s.setTransaction);
   const [sessionLost, setSessionLost] = useState(false);
   const [showExplorer, setShowExplorer] = useState(true);
   const [explorerWidth, setExplorerWidth] = useState(240);
@@ -95,6 +101,10 @@ export function QueryPage() {
   });
 
   const abortRef = useRef<AbortController | null>(null);
+  const activeTabRef = useRef(activeTabId);
+  activeTabRef.current = activeTabId;
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -104,7 +114,7 @@ export function QueryPage() {
     const view = viewRef.current;
     if (!view) return;
     const currentSql = view.state.doc.toString();
-    setTabs((prev) => prev.map((t) => t.id === activeTabId ? { ...t, sql: currentSql, database: selectedDb } : t));
+    setTabs((prev) => prev.map((t) => t.id === activeTabId ? { ...t, sql: currentSql, database: selectedDb || t.database } : t));
   }, [activeTabId, selectedDb]);
 
   // Fetch available databases on mount
@@ -113,7 +123,7 @@ export function QueryPage() {
     api.getQueryDatabases(sessionId).then(({ databases: dbs, currentDatabase }) => {
       setDatabases(dbs);
       // Only set default db if the active tab doesn't have a saved database
-      const activeTab = tabs.find((t) => t.id === activeTabId);
+      const activeTab = tabsRef.current.find((t) => t.id === activeTabRef.current);
       if (activeTab?.database && dbs.includes(activeTab.database)) {
         setSelectedDb(activeTab.database);
       } else {
@@ -133,12 +143,12 @@ export function QueryPage() {
     const view = viewRef.current;
     if (view) {
       const currentSql = view.state.doc.toString();
-      const updatedTabs = tabs.map((t) => t.id === activeTabId ? { ...t, sql: currentSql } : t);
+      const updatedTabs = tabs.map((t) => t.id === activeTabId ? { ...t, sql: currentSql, database: selectedDb || t.database } : t);
       saveQueryTabs(qtKey, updatedTabs, activeTabId);
     } else {
       saveQueryTabs(qtKey, tabs, activeTabId);
     }
-  }, [tabs, activeTabId, qtKey]);
+  }, [tabs, activeTabId, qtKey, selectedDb]);
 
   // Auto-save query tabs (debounced)
   useEffect(() => {
@@ -149,8 +159,15 @@ export function QueryPage() {
   // Save on unmount via ref to avoid stale closures
   const saveTabsRef = useRef(saveTabsNow);
   saveTabsRef.current = saveTabsNow;
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    return () => saveTabsRef.current();
+    const save = () => saveTabsRef.current();
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      clearTimeout(typingTimerRef.current);
+      save();
+    };
   }, []);
 
   // ── Elapsed timer ──
@@ -165,6 +182,16 @@ export function QueryPage() {
   }, [executionStartTime]);
 
   // ── Execute ──
+  // The database can end a transaction on its own, so its state always comes from there
+  const refreshTransaction = useCallback(async () => {
+    if (!sessionId || isFileSession) return;
+    try {
+      const { isOpen, hasFailed, database } = await api.getTransaction(sessionId);
+      setTransaction(isOpen ? { database: database ?? '', hasFailed } : null);
+    } catch { /* the next query will show what is wrong */ }
+  }, [sessionId, isFileSession, setTransaction]);
+  useEffect(() => { refreshTransaction(); }, [refreshTransaction]);
+
   const executeQuery = useCallback(async (sqlOverride?: string, showPlan = false, showStats = false) => {
     if (!sessionId || isFileSession) return;
     const view = viewRef.current;
@@ -176,56 +203,41 @@ export function QueryPage() {
         ? view.state.sliceDoc(selection.from, selection.to)
         : view.state.doc.toString());
 
-    if (!sqlText.trim()) return;
+    // One at a time: a key that is held down must not run an INSERT twice
+    if (!sqlText.trim() || abortRef.current) return;
+    const tabId = activeTabId;
 
-    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setIsExecuting(true);
+    setExecutingTabId(tabId);
     setExecutionStartTime(Date.now());
     setResponse(null);
     setActiveResultTab(0);
     setResultsView(showPlan ? 'plan' : showStats ? 'performance' : 'results');
 
     try {
-      const result = await api.executeQuery(sessionId, sqlText, maxRows || undefined, timeoutSeconds, selectedDb || undefined, showPlan, showStats, controller.signal);
-      setResponse(result);
+      const result = await api.executeQuery(sessionId, sqlText, maxRows, timeoutSeconds, selectedDb || undefined, showPlan, showStats, controller.signal, transaction !== null);
+      setResponse(result, tabId);
+      const isShown = activeTabRef.current === tabId;
 
       // Without a table to show, the messages are the result, such as the errors of a procedure that did not compile
       const messages = result.messages ?? [];
-      if (!result.error && !result.executionPlan && messages.length > 0 && !(showStats && hasIoStats(messages))
+      if (isShown && !result.error && !result.executionPlan && messages.length > 0 && !(showStats && hasIoStats(messages))
         && result.resultSets.every((rs) => rs.columns.length === 0)) setResultsView('messages');
 
-      // Jump to error location if possible
-      if (result.error) {
-        const view = viewRef.current;
-        if (view) {
-          const doc = view.state.doc.toString();
-          // Try explicit "Line N" from SQL Server
-          const lm = result.error.match(/\bLine\s+(\d+)\b/i);
-          if (lm) {
-            const lineNum = Math.min(parseInt(lm[1]), view.state.doc.lines);
-            const lineInfo = view.state.doc.line(lineNum);
-            view.dispatch({ selection: { anchor: lineInfo.from }, scrollIntoView: true });
-          } else {
-            // Fallback: find the object name mentioned in the error
-            const objMatch = result.error.match(/(?:Invalid object name|Invalid column name|Could not find)\s+'([^']+)'/i)
-              ?? result.error.match(/object\s+'([^']+)'/i);
-            if (objMatch) {
-              const name = objMatch[1];
-              const idx = doc.toLowerCase().indexOf(name.toLowerCase());
-              if (idx >= 0) {
-                view.dispatch({ selection: { anchor: idx, head: idx + name.length }, scrollIntoView: true });
-              }
-            }
-          }
-        }
+      // Show where the error is. The cursor stays, or the next Ctrl+D would run another statement
+      const view = viewRef.current;
+      if (result.error && isShown && view) {
+        const name = result.error.match(/(?:Invalid object name|Invalid column name|Could not find|object)\s+'([^']+)'/i)?.[1];
+        const start = view.state.doc.toString().indexOf(sqlText);
+        const at = name ? sqlText.toLowerCase().indexOf(name.toLowerCase()) : -1;
+        if (start >= 0 && at >= 0) view.dispatch({ effects: EditorView.scrollIntoView(start + at) });
       }
 
       const totalRows = result.resultSets.reduce((sum, rs) => sum + rs.totalRowsReturned, 0);
       const entry: QueryHistoryEntry = {
-        sql: sqlText.length > 500 ? sqlText.slice(0, 500) + '...' : sqlText,
+        sql: sqlText.length > MAX_HISTORY_SQL ? sqlText.slice(0, MAX_HISTORY_SQL) + '\n-- (the rest was not kept)' : sqlText,
         executedAt: new Date().toISOString(),
         elapsedMs: result.elapsedMs,
         rowCount: totalRows,
@@ -238,20 +250,29 @@ export function QueryPage() {
         return next;
       });
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setResponse({ resultSets: [], elapsedMs: 0, error: 'The query was cancelled.' }, tabId);
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Query failed';
       if (msg.toLowerCase().includes('session not found') || msg.toLowerCase().includes('connect first')) {
-        setResponse({ resultSets: [], elapsedMs: 0, error: 'Session expired. Please reconnect.' });
+        setResponse({
+          resultSets: [],
+          elapsedMs: 0,
+          error: `Session expired. Please reconnect.${transaction ? ' The open transaction was rolled back.' : ''}`,
+        }, tabId);
         setSessionLost(true);
+        setTransaction(null);
       } else {
-        setResponse({ resultSets: [], elapsedMs: 0, error: msg });
+        setResponse({ resultSets: [], elapsedMs: 0, error: msg }, tabId);
       }
     } finally {
-      setIsExecuting(false);
+      setExecutingTabId(null);
       setExecutionStartTime(null);
       abortRef.current = null;
+      if (transaction) refreshTransaction();
     }
-  }, [sessionId, isFileSession, maxRows, timeoutSeconds, selectedDb, hKey]);
+  }, [sessionId, isFileSession, maxRows, timeoutSeconds, selectedDb, hKey, activeTabId, setResponse, transaction, setTransaction, refreshTransaction]);
 
   const executeCurrentStatement = useCallback(() => {
     const view = viewRef.current;
@@ -262,7 +283,7 @@ export function QueryPage() {
     if (statement) executeQuery(statement);
   }, [executeQuery, providerType]);
 
-  const cancelQuery = useCallback(() => { abortRef.current?.abort(); setIsExecuting(false); }, []);
+  const cancelQuery = useCallback(() => abortRef.current?.abort(), []);
 
   const insertTextAtCursor = useCallback((text: string, database?: string) => {
     const view = viewRef.current;
@@ -305,7 +326,7 @@ export function QueryPage() {
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   }, [explorerWidth]);
-  const clearResults = useCallback(() => { setResponse(null); setActiveResultTab(0); }, []);
+  const clearResults = useCallback(() => { setResponse(null); setActiveResultTab(0); }, [setResponse]);
 
   const formatQuery = useCallback(() => {
     const view = viewRef.current;
@@ -326,7 +347,7 @@ export function QueryPage() {
     const newTab: QueryTab = { id: `tab-${Date.now()}`, title: `Query ${tabCounter}`, sql: '', database: selectedDb };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
-    setResponse(null);
+    setActiveResultTab(0);
   }, [saveCurrentTabSql, selectedDb]);
 
   const openInNewTab = useCallback((text: string, database?: string) => {
@@ -336,30 +357,36 @@ export function QueryPage() {
     const newTab: QueryTab = { id: `tab-${Date.now()}`, title: `Query ${tabCounter}`, sql: text, database: db };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
-    setResponse(null);
+    setActiveResultTab(0);
     if (db !== selectedDb) setSelectedDb(db);
   }, [saveCurrentTabSql, databases, selectedDb]);
 
+  // It may have been dropped since the tab was saved
+  const restoreDatabase = useCallback((tab: QueryTab) => {
+    if (tab.database && (databases.length === 0 || databases.includes(tab.database))) setSelectedDb(tab.database);
+  }, [databases]);
+
   const closeTab = useCallback((id: string) => {
-    setTabs((prev) => {
-      if (prev.length <= 1) return prev;
-      const filtered = prev.filter((t) => t.id !== id);
-      if (activeTabId === id) {
-        setActiveTabId(filtered[filtered.length - 1].id);
-        setResponse(null);
-      }
-      return filtered;
-    });
-  }, [activeTabId]);
+    if (tabs.length <= 1) return;
+    const remaining = tabs.filter((t) => t.id !== id);
+    setTabs((prev) => prev.filter((t) => t.id !== id));
+    setResponses(({ [id]: _, ...others }) => others);
+    if (activeTabId === id) {
+      const next = remaining[remaining.length - 1];
+      setActiveTabId(next.id);
+      setActiveResultTab(0);
+      restoreDatabase(next);
+    }
+  }, [activeTabId, tabs, restoreDatabase]);
 
   const switchTab = useCallback((id: string) => {
     if (id === activeTabId) return;
     saveCurrentTabSql();
     setActiveTabId(id);
-    setResponse(null);
+    setActiveResultTab(0);
     // Restore the target tab's database
     const targetTab = tabs.find((t) => t.id === id);
-    if (targetTab?.database) setSelectedDb(targetTab.database);
+    if (targetTab) restoreDatabase(targetTab);
   }, [activeTabId, saveCurrentTabSql, tabs]);
 
   // ── Save/Load queries ──
@@ -412,53 +439,36 @@ export function QueryPage() {
 
   // ── Transaction controls ──
   const beginTransaction = useCallback(async () => {
-    if (!sessionId || transactionState === 'active') return;
+    if (!sessionId || transaction) return;
     try {
       await api.beginTransaction(sessionId, selectedDb || undefined);
-      setTransactionState('active');
+      setTransaction({ database: selectedDb });
     } catch (err) {
       setResponse({ resultSets: [], elapsedMs: 0, error: err instanceof Error ? err.message : 'Failed to begin transaction' });
     }
-  }, [sessionId, transactionState, selectedDb]);
+  }, [sessionId, transaction, selectedDb, setTransaction, setResponse]);
 
   const commitTransaction = useCallback(async () => {
-    if (!sessionId || transactionState !== 'active') return;
+    if (!sessionId || !transaction) return;
     try {
       await api.commitTransaction(sessionId);
-      setTransactionState('none');
     } catch (err) {
       setResponse({ resultSets: [], elapsedMs: 0, error: err instanceof Error ? err.message : 'Failed to commit transaction' });
+    } finally {
+      refreshTransaction();
     }
-  }, [sessionId, transactionState]);
+  }, [sessionId, transaction, refreshTransaction, setResponse]);
 
   const rollbackTransaction = useCallback(async () => {
-    if (!sessionId || transactionState !== 'active') return;
+    if (!sessionId || !transaction) return;
     try {
       await api.rollbackTransaction(sessionId);
-      setTransactionState('none');
     } catch (err) {
       setResponse({ resultSets: [], elapsedMs: 0, error: err instanceof Error ? err.message : 'Failed to rollback transaction' });
+    } finally {
+      refreshTransaction();
     }
-  }, [sessionId, transactionState]);
-
-  // Warn before closing with active transaction
-  useEffect(() => {
-    if (transactionState !== 'active') return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [transactionState]);
-
-  // Rollback on unmount if transaction active
-  useEffect(() => {
-    return () => {
-      if (transactionState === 'active' && sessionId) {
-        api.rollbackTransaction(sessionId).catch(() => {});
-      }
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionId, transaction, refreshTransaction, setResponse]);
 
   // ── CodeMirror setup ──
   const sqlSchema = useMemo(() => buildSqlSchema(dbSchema, selectedDb), [dbSchema, selectedDb]);
@@ -480,6 +490,11 @@ export function QueryPage() {
     dbAnalyserHighlighting,
     keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, ...closeBracketsKeymap, ...completionKeymap]),
     EditorView.lineWrapping,
+    EditorView.updateListener.of((update) => {
+      if (!update.docChanged) return;
+      clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = setTimeout(() => saveTabsRef.current(), 500);
+    }),
   ], [sqlDialect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load active tab's SQL into editor
@@ -505,15 +520,24 @@ export function QueryPage() {
   // ── Keyboard shortcuts ──
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        if (e.key === 'Enter') { e.preventDefault(); executeQuery(); }
-        else if (e.key === 'l') { e.preventDefault(); clearResults(); }
-        else if (e.key === 'd') { e.preventDefault(); executeCurrentStatement(); }
-        else if (e.key === 's') { e.preventDefault(); setShowSaveDialog(true); }
-      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      // Typing in another field, such as the filter of the result, must not run the SQL
+      const target = e.target as HTMLElement;
+      if (target.closest('input, textarea') && !editorContainerRef.current?.contains(target)) return;
+      const action = ({
+        Enter: () => executeQuery(),
+        l: clearResults,
+        d: executeCurrentStatement,
+        s: () => setShowSaveDialog(true),
+      } as Record<string, () => void>)[e.key];
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) action();
     };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    // Before the editor gets the key: its own Ctrl+Enter adds a line and drops the selection that should be run
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
   }, [executeQuery, clearResults, executeCurrentStatement]);
 
   const restoreFromHistory = useCallback((entry: QueryHistoryEntry) => {
@@ -649,7 +673,7 @@ export function QueryPage() {
           showSaved={showSaved}
           showHistory={showHistory}
           hasSchema={hasSchema}
-          transactionState={transactionState}
+          transaction={transaction}
           onExecute={() => executeQuery()}
           onExecutePlan={() => executeQuery(undefined, true)}
           onExecuteIoStats={() => executeQuery(undefined, false, true)}
@@ -739,7 +763,7 @@ export function QueryPage() {
                   <span className="text-text-secondary">
                     {totalRows.toLocaleString()} row{totalRows !== 1 ? 's' : ''} &middot; {response.elapsedMs}ms
                   </span>
-                  {anyTruncated && <span className="text-amber-400">&#9888; Truncated at {maxRows.toLocaleString()}</span>}
+                  {anyTruncated && <span className="text-amber-400">&#9888; There are more rows than shown</span>}
                   <button
                     onClick={pinCurrentResult}
                     disabled={pinnedResults.length >= 3}
@@ -768,13 +792,13 @@ export function QueryPage() {
 
         {/* Content */}
         <div className="flex-1 overflow-hidden p-3 flex flex-col min-h-0">
-          {!response && !isExecuting && (
+          {!response && executingTabId !== activeTabId && (
             <div className="flex items-center justify-center h-full text-text-muted text-sm">
               Write a query and press Execute or Ctrl+Enter
             </div>
           )}
 
-          {isExecuting && (
+          {executingTabId === activeTabId && (
             <div className="flex items-center justify-center h-full text-text-muted text-sm">
               <span className="animate-spin mr-2">&#9696;</span> Running for {elapsedDisplay || '0ms'}...
             </div>

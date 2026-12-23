@@ -340,6 +340,11 @@ public class OracleProvider : IDbProvider
         return new QueryExecutionResult(results, messages);
     }
 
+    /// <summary>Oracle is always in a transaction, also after a COMMIT in the SQL. Only a lost connection ends it.</summary>
+    public Task<TransactionState> GetTransactionStateAsync(string txnId) => Task.FromResult(
+        _transactions.TryGetValue(txnId, out var entry) && entry.Connection.State == ConnectionState.Open
+            ? TransactionState.Active : TransactionState.Ended);
+
     public async Task RollbackAllTransactionsAsync()
     {
         foreach (var txnId in _transactions.Keys.ToList())

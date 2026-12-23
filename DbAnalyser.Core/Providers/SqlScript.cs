@@ -37,6 +37,8 @@ public static partial class SqlScript
         {
             if (tokens[i].Text != "(") continue;
             var before = tokens[i - 1].Text;
+            // One with a schema is made by a user, whatever its name
+            if (i > 1 && tokens[i - 2].Text == ".") return false;
             if ((before == "\"" || char.IsLetter(before[0]) || before[0] == '_') && !HarmlessBeforeBracket.Contains(before)) return false;
         }
         return true;

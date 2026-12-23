@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useStore } from '../../hooks/useStore';
 import { api } from '../../api/client';
 import type { DbaFile } from '../../api/types';
@@ -13,7 +14,10 @@ export function Header() {
   const disconnect = useStore((s) => s.disconnect);
   const toggleSearch = useStore((s) => s.toggleSearch);
 
+  const transaction = useStore((s) => s.transaction);
+
   const handleDisconnect = async () => {
+    if (transaction && !window.confirm('A transaction is still open. Disconnect and roll back everything that was changed in it?')) return;
     if (sessionId && !isFileSession) {
       try { await api.disconnect(sessionId); } catch { /* ignore */ }
     }
@@ -44,6 +48,12 @@ export function Header() {
       <h1 className="text-sm font-medium text-text-primary">
         {databaseName ?? 'DbAnalyser'}
       </h1>
+
+      {transaction && (
+        <Link to="/query" className="px-2 py-1 rounded text-xs bg-amber-600/20 text-amber-400 border border-amber-600/40" title="Go to the query editor to commit or roll back">
+          Open transaction{transaction.database && ` in ${transaction.database}`}
+        </Link>
+      )}
 
       <button
         onClick={toggleSearch}

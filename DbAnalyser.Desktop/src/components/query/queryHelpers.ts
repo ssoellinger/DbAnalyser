@@ -6,6 +6,7 @@ import type { QueryHistoryEntry, DatabaseSchema } from '../../api/types';
 export const MAX_ROWS_OPTIONS = [100, 500, 1000, 5000, 10000, 0];
 const QUERY_TABS_KEY_PREFIX = 'dbanalyser-query-tabs';
 export const MAX_HISTORY = 50;
+export const MAX_HISTORY_SQL = 20_000;
 export const MIN_EDITOR_HEIGHT = 80;
 export const MIN_RESULTS_HEIGHT = 80;
 
@@ -86,69 +87,6 @@ export function saveQueryTabs(key: string, tabs: QueryTab[], activeTabId: string
   try { localStorage.setItem(key, JSON.stringify({ tabs, activeTabId })); } catch {}
 }
 
-// ── SQL statement splitting ──
-
-// A single \s, because \s+ inside the repetition takes forever for many blanks
-const PLSQL_BLOCK = /^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(?:BEGIN\b|DECLARE\b|<<|CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b)/i;
-
-/**
- * Find the SQL statement at the cursor position, delimited by GO or semicolons.
- * Oracle uses "/" on its own line instead of GO, and semicolons inside PL/SQL blocks don't end them.
- */
-export function getStatementAtCursor(text: string, cursorPos: number, provider?: string): string {
-  const parts: { start: number; end: number; text: string }[] = [];
-  const goRegex = provider === 'oracle' ? /^[ \t]*\/[ \t]*$/gm : /^GO\s*$/gim;
-  let lastEnd = 0;
-
-  let match;
-  while ((match = goRegex.exec(text)) !== null) {
-    if (match.index > lastEnd) {
-      const chunk = text.slice(lastEnd, match.index);
-      parts.push({ start: lastEnd, end: match.index, text: chunk });
-    }
-    lastEnd = match.index + match[0].length;
-  }
-  if (lastEnd < text.length) {
-    parts.push({ start: lastEnd, end: text.length, text: text.slice(lastEnd) });
-  }
-
-  if (provider === 'oracle') {
-    const part = parts.find((p) => cursorPos >= p.start && cursorPos <= p.end && p.text.trim());
-    if (part && PLSQL_BLOCK.test(part.text)) return part.text.trim();
-    // Statements without a "/" between them are still separated by semicolons
-    if (part && parts.length > 1) return getStatementAtCursor(part.text, cursorPos - part.start, provider);
-  }
-
-  if (parts.length <= 1) {
-    const semiParts: { start: number; end: number; text: string }[] = [];
-    let semiLast = 0;
-    for (let i = 0; i < text.length; i++) {
-      if (text[i] === ';') {
-        semiParts.push({ start: semiLast, end: i + 1, text: text.slice(semiLast, i + 1) });
-        semiLast = i + 1;
-      }
-    }
-    if (semiLast < text.length) {
-      semiParts.push({ start: semiLast, end: text.length, text: text.slice(semiLast) });
-    }
-    if (semiParts.length > 1) {
-      for (const part of semiParts) {
-        if (cursorPos >= part.start && cursorPos <= part.end && part.text.trim()) {
-          return part.text.trim();
-        }
-      }
-    }
-  }
-
-  for (const part of parts) {
-    if (cursorPos >= part.start && cursorPos <= part.end && part.text.trim()) {
-      return part.text.trim();
-    }
-  }
-
-  return text.trim();
-}
-
 // ── Schema builder for autocomplete ──
 
 export function buildSqlSchema(schema: DatabaseSchema | null | undefined, database?: string): SQLNamespace {
@@ -223,6 +161,17 @@ function binaryToSql(text: string, provider: string): string {
   return hex.length > 4000 ? leftOut(hex.length / 2) : `HEXTORAW('${hex}')`;
 }
 
+/** Compares numbers of which some are written as text, because JavaScript would round them. NULL comes first. */
+export function compareNumbers(a: unknown, b: unknown): number {
+  if (a === null || b === null) return Number(b === null) - Number(a === null);
+  const difference = Number(a) - Number(b);
+  if (difference !== 0) return difference;
+  const isInteger = (value: unknown) => /^-?\d+$/.test(String(value));
+  if (!isInteger(a) || !isInteger(b)) return 0;
+  const [x, y] = [BigInt(String(a)), BigInt(String(b))];
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
 export function resultSetToInsert(resultSet: QueryResultSet, provider: string, tableName = 'TableName'): string {
   const table = quoteName(tableName, provider);
   if (resultSet.rows.length === 0) return `-- No rows to insert into ${table}`;
@@ -235,7 +184,7 @@ export function resultSetToInsert(resultSet: QueryResultSet, provider: string, t
       if (binary.startsWith('NULL')) leftOut++;
       return binary;
     }
-    if (typeof value === 'number') return String(value);
+    if (typeof value === 'number' || resultSet.longNumberColumns?.includes(column)) return String(value);
     if (typeof value === 'boolean') return provider === 'postgresql' ? (value ? 'TRUE' : 'FALSE') : value ? '1' : '0';
     const text = String(value); // arrays, for example, are no strings
     return dateToSql(text, provider) ?? `'${text.replace(/'/g, "''")}'`;

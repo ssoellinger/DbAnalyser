@@ -4,6 +4,7 @@ import { Header } from './Header';
 import { SearchDialog } from '../shared/SearchDialog';
 import { TableDetailPanel } from '../shared/TableDetailPanel';
 import { ShortcutsPanel } from '../shared/ShortcutsPanel';
+import { api } from '../../api/client';
 import { useStore } from '../../hooks/useStore';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -19,6 +20,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  // Ask before the window is closed or reloaded, and leave no session with locks behind
+  const hasTransaction = useStore((s) => s.transaction !== null);
+  useEffect(() => {
+    if (!hasTransaction) return;
+    const handler = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [hasTransaction]);
+  useEffect(() => {
+    const handler = () => {
+      const { sessionId, isFileSession } = useStore.getState();
+      if (sessionId && !isFileSession) api.disconnect(sessionId).catch(() => {});
+    };
+    window.addEventListener('pagehide', handler);
+    return () => window.removeEventListener('pagehide', handler);
   }, []);
 
   return (

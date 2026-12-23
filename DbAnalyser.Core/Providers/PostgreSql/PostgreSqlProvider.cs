@@ -116,14 +116,34 @@ public class PostgreSqlProvider : IDbProvider
                 messages.Add(e.Notice.MessageText);
         };
 
-        await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = timeoutSeconds };
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct,
-            SqlScript.IsPlainQuery(sql, "postgresql") ? cmd.Cancel : null);
+        if (maxRows < int.MaxValue && SqlScript.IsPlainQuery(sql, "postgresql"))
+        {
+            // Stopping early undoes what the query wrote. The SQL does not show whether a view calls a function
+            // that writes, but in a read-only transaction the database does
+            try
+            {
+                await using var readOnly = await conn.BeginTransactionAsync(ct);
+                await using (var readOnlyCmd = new NpgsqlCommand("SET TRANSACTION READ ONLY", conn, readOnly))
+                    await readOnlyCmd.ExecuteNonQueryAsync(ct);
+                return await ReadAsync(stopEarly: true);
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ReadOnlySqlTransaction)
+            {
+                messages.Clear();
+            }
+        }
+        return await ReadAsync(stopEarly: false);
 
-        ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+        async Task<QueryExecutionResult> ReadAsync(bool stopEarly)
+        {
+            await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = timeoutSeconds };
+            await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
+            var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct, stopEarly ? cmd.Cancel : null);
 
-        return new QueryExecutionResult(results, messages);
+            ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+
+            return new QueryExecutionResult(results, messages);
+        }
     }
 
     public async Task<string> BeginTransactionAsync(string connectionString, CancellationToken ct = default)
@@ -132,6 +152,8 @@ public class PostgreSqlProvider : IDbProvider
         await conn.OpenAsync(ct);
         var txn = await conn.BeginTransactionAsync(ct);
         var txnId = Guid.NewGuid().ToString("N")[..12];
+        await using (var cmd = new NpgsqlCommand($"SELECT set_config('{TransactionSetting}', '{txnId}', true)", conn, txn))
+            await cmd.ExecuteNonQueryAsync(ct);
         _transactions[txnId] = (conn, txn);
         return txnId;
     }
@@ -158,18 +180,45 @@ public class PostgreSqlProvider : IDbProvider
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
 
         var messages = new List<string>();
-        entry.Connection.Notice += (_, e) => {
+        void AddMessage(object sender, NpgsqlNoticeEventArgs e)
+        {
             if (!string.IsNullOrWhiteSpace(e.Notice.MessageText))
                 messages.Add(e.Notice.MessageText);
-        };
+        }
 
-        await using var cmd = new NpgsqlCommand(sql, entry.Connection, entry.Transaction) { CommandTimeout = timeoutSeconds };
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
+        entry.Connection.Notice += AddMessage;
+        try
+        {
+            await using var cmd = new NpgsqlCommand(sql, entry.Connection, entry.Transaction) { CommandTimeout = timeoutSeconds };
+            await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
+            var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
 
-        ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+            ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
 
-        return new QueryExecutionResult(results, messages);
+            return new QueryExecutionResult(results, messages);
+        }
+        finally
+        {
+            entry.Connection.Notice -= AddMessage;
+        }
+    }
+
+    /// <summary>A setting that is only valid in the transaction shows whether it is still the same one.</summary>
+    private const string TransactionSetting = "dbanalyser.transaction";
+
+    public async Task<TransactionState> GetTransactionStateAsync(string txnId)
+    {
+        if (!_transactions.TryGetValue(txnId, out var entry) || entry.Connection.State != ConnectionState.Open)
+            return TransactionState.Ended;
+        try
+        {
+            await using var cmd = new NpgsqlCommand($"SELECT current_setting('{TransactionSetting}', true)", entry.Connection);
+            return await cmd.ExecuteScalarAsync() as string == txnId ? TransactionState.Active : TransactionState.Ended;
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InFailedSqlTransaction)
+        {
+            return TransactionState.Failed;
+        }
     }
 
     public async Task RollbackAllTransactionsAsync()

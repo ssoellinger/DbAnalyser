@@ -3,6 +3,7 @@ import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import net from 'net';
+import { randomBytes } from 'crypto';
 import log from 'electron-log/main';
 
 // Configure electron-log
@@ -16,6 +17,8 @@ let mainWindow: BrowserWindow | null = null;
 let aiAbortController: AbortController | null = null;
 
 const API_PORT = 5174;
+/** New for every start. Without it the API refuses to work, so that websites and other programs cannot use it. */
+const API_TOKEN = randomBytes(32).toString('hex');
 
 function getApiPath(): string {
   const isDev = !app.isPackaged;
@@ -53,6 +56,17 @@ function waitForPort(port: number, timeout = 15000): Promise<void> {
   });
 }
 
+/** The API of a DbAnalyser that was just closed needs a moment to stop. */
+async function waitUntilFree(port: number, timeout = 5000): Promise<boolean> {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    const isUsed = await waitForPort(port, 0).then(() => true, () => false);
+    if (!isUsed) return true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return false;
+}
+
 async function startApi(): Promise<void> {
   const apiPath = getApiPath();
   log.info(`Starting API: ${apiPath}`);
@@ -63,10 +77,17 @@ async function startApi(): Promise<void> {
     return;
   }
 
+  if (!await waitUntilFree(API_PORT)) {
+    log.error(`Port ${API_PORT} is in use`);
+    dialog.showErrorBox('DbAnalyser cannot start', `Port ${API_PORT} is used by another program, maybe an older DbAnalyser. Close it and start DbAnalyser again.`);
+    app.quit();
+    return;
+  }
+
   const logDir = path.join(app.getPath('userData'), 'logs');
-  apiProcess = spawn(apiPath, [`--port=${API_PORT}`], {
+  apiProcess = spawn(apiPath, [`--port=${API_PORT}`, `--parent=${process.pid}`], {
     stdio: 'pipe',
-    env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', DBANALYSER_LOG_DIR: logDir },
+    env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', DBANALYSER_LOG_DIR: logDir, DBANALYSER_API_TOKEN: API_TOKEN },
   });
 
   apiProcess.stdout?.on('data', (data: Buffer) => {
@@ -116,10 +137,26 @@ function createWindow(): void {
     mainWindow.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
   }
 
+  // The page asks to stay while a transaction is open. Electron would silently not close the window
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(mainWindow!, {
+      type: 'warning',
+      title: 'Open transaction',
+      message: 'A transaction is still open.',
+      detail: 'If you go on, everything that was changed in it is rolled back.',
+      buttons: ['Stay', 'Roll back and go on'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 1) event.preventDefault();
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
+
+ipcMain.on('get-api-token', (event) => { event.returnValue = API_TOKEN; });
 
 // IPC handler for renderer log messages
 ipcMain.on('log-message', (_event, level: string, ...args: unknown[]) => {
@@ -367,7 +404,16 @@ ipcMain.handle('ai-stop', () => {
   }
 });
 
+// A second instance could not start its own API, because the port is taken
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
 app.whenReady().then(async () => {
+  if (!app.hasSingleInstanceLock()) return;
   log.info(`DbAnalyser v${app.getVersion()} starting`);
 
   // Start API in background — don't block window creation
@@ -380,10 +426,6 @@ app.on('window-all-closed', () => {
   // On macOS, apps typically stay running until explicitly quit
   if (process.platform === 'darwin') return;
   log.info('All windows closed, shutting down');
-  if (apiProcess) {
-    apiProcess.kill();
-    apiProcess = null;
-  }
   app.quit();
 });
 
@@ -394,7 +436,8 @@ app.on('activate', () => {
   }
 });
 
-app.on('before-quit', () => {
+// Not before-quit: the page may still ask to stay because of an open transaction
+app.on('will-quit', () => {
   log.info('App shutting down');
   if (apiProcess) {
     apiProcess.kill();

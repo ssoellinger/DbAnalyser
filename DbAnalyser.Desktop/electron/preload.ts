@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   apiPort: 5174,
+  apiToken: ipcRenderer.sendSync('get-api-token') as string,
   log: {
     info: (...args: unknown[]) => ipcRenderer.send('log-message', 'info', ...args),
     warn: (...args: unknown[]) => ipcRenderer.send('log-message', 'warn', ...args),

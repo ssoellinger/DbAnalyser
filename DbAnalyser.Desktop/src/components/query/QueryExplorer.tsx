@@ -88,7 +88,7 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
           <MenuItem label="SELECT COUNT(*)" onClick={() => { onAction(generateSelectCount(item.tableInfo!, providerType), db); onClose(); }} />
           <MenuItem label="INSERT template" onClick={() => { onAction(generateInsertTemplate(item.tableInfo!, providerType), db); onClose(); }} />
           <MenuItem label="Column list" onClick={() => { onAction(generateColumnList(item.tableInfo!, providerType)); onClose(); }} />
-          <MenuItem label="Script as CREATE" onClick={() => { onAction(generateTableDdl(item.tableInfo!)); onClose(); }} />
+          <MenuItem label="Script as CREATE" onClick={() => { onAction(generateTableDdl(item.tableInfo!), db); onClose(); }} />
         </>
       )}
       {isExecutable && (
@@ -96,11 +96,11 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
           <MenuItem label={providerType === 'oracle' ? 'CALL' : 'EXEC'} onClick={() => {
             onAction(generateExec(ref2, providerType, item.definition), db); onClose();
           }} />
-          <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
+          <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? '', db); onClose(); }} />
         </>
       )}
       {item.type === 'Trigger' && (
-        <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
+        <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? '', db); onClose(); }} />
       )}
       {item.type === 'Job' && (
         <>
@@ -108,11 +108,11 @@ function ContextMenu({ menu, onAction, onClose, providerType }: {
             onAction(generateRunJob(ref2, item.label, providerType), db);
             onClose();
           }} />
-          <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
+          <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? '', db); onClose(); }} />
         </>
       )}
       {(item.type === 'Synonym' || item.type === 'Sequence' || item.type === 'Type') && (
-        <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? ''); onClose(); }} />
+        <MenuItem label="Script definition" onClick={() => { onAction(item.definition ?? '', db); onClose(); }} />
       )}
       <MenuItem label="Insert name" onClick={() => { onAction(ref2); onClose(); }} />
     </div>

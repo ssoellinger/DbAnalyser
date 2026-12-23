@@ -29,6 +29,9 @@ function analyzerStatusFromResult(result: AnalysisResult | null): Record<Analyze
   };
 }
 
+/** After an error PostgreSQL only allows to roll back, which is shown as failed. */
+export interface OpenTransaction { database: string; hasFailed?: boolean }
+
 interface AppState {
   // Connection
   sessionId: string | null;
@@ -57,6 +60,9 @@ interface AppState {
   isFileSession: boolean;
   loadedFilePath: string | null;
 
+  /** The open transaction of the query editor. It lives on when another page is opened. */
+  transaction: OpenTransaction | null;
+
   // UI
   sidebarCollapsed: boolean;
   searchOpen: boolean;
@@ -70,6 +76,7 @@ interface AppState {
 
   // Actions
   initSignalR: () => Promise<void>;
+  setTransaction: (transaction: OpenTransaction | null) => void;
   setConnecting: (isConnecting: boolean) => void;
   setConnected: (sessionId: string, databaseName: string | null, isServerMode?: boolean, serverName?: string | null, providerType?: string) => void;
   setConnectionError: (error: string | null) => void;
@@ -109,6 +116,7 @@ export const useStore = create<AppState>((set, get) => ({
   signalRConnectionId: null,
   isFileSession: false,
   loadedFilePath: null,
+  transaction: null,
   sidebarCollapsed: false,
   searchOpen: false,
   detailPanelObject: null,
@@ -143,12 +151,13 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
+  setTransaction: (transaction) => set({ transaction }),
   setConnecting: (isConnecting) => set({ isConnecting, connectionError: null }),
   setConnected: (sessionId, databaseName, isServerMode = false, serverName = null, providerType = 'sqlserver') => {
     const key = `dbanalyser-ai-explain-${(serverName ?? '').replace(/[^a-zA-Z0-9]/g, '_')}`;
     let aiExplainEnabled = false;
     try { const raw = localStorage.getItem(key); if (raw) aiExplainEnabled = JSON.parse(raw); } catch {}
-    set({ sessionId, databaseName, isServerMode, serverName, providerType, isConnecting: false, connectionError: null, aiExplainEnabled });
+    set({ sessionId, databaseName, isServerMode, serverName, providerType, isConnecting: false, connectionError: null, aiExplainEnabled, transaction: null });
   },
   setConnectionError: (error) => set({ connectionError: error, isConnecting: false }),
   setAnalyzing: (isAnalyzing) => set({ isAnalyzing }),
@@ -295,6 +304,7 @@ export const useStore = create<AppState>((set, get) => ({
       signalRConnectionId: null,
       isFileSession: false,
       loadedFilePath: null,
+      transaction: null,
       analyzerStatus: { schema: 'idle', profiling: 'idle', relationships: 'idle', quality: 'idle', usage: 'idle', indexing: 'idle' },
       analyzerErrors: {},
       analyzerAbortControllers: {},

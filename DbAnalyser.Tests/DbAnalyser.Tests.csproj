@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\DbAnalyser.Api\DbAnalyser.Api.csproj" />
     <ProjectReference Include="..\DbAnalyser.Core\DbAnalyser.Core.csproj" />
     <ProjectReference Include="..\DbAnalyser.Mcp\DbAnalyser.Mcp.csproj" />
   </ItemGroup>

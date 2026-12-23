@@ -3,13 +3,13 @@ import type { ColumnDef } from '../shared/tableFeatures';
 import { DataTable } from '../shared/DataTable';
 import type { QueryResultSet } from '../../api/types';
 import { useStore } from '../../hooks/useStore';
-import { resultSetToInsert } from './queryHelpers';
+import { compareNumbers, resultSetToInsert } from './queryHelpers';
 
 interface QueryResultsGridProps {
   resultSet: QueryResultSet;
 }
 
-type RowData = Record<string, unknown>;
+type RowData = unknown[];
 
 function cellToString(val: unknown): string {
   if (val === null || val === undefined) return 'NULL';
@@ -104,14 +104,20 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
         enableSorting: false,
       },
       ...colNames.map((col, colIdx) => ({
-        accessorKey: col,
+        // Not by name: a dot in it, as in Orders.Id, would be taken for a path
+        id: String(colIdx),
+        accessorFn: (row: RowData) => row[colIdx],
+        // Long numbers are texts, next to shorter ones that are not
+        ...(resultSet.longNumberColumns?.includes(colIdx) && {
+          sortFn: (a: { original: RowData }, b: { original: RowData }) => compareNumbers(a.original[colIdx], b.original[colIdx]),
+        }),
         header: col,
         cell: ({ getValue, row }: { getValue: () => unknown; row: { index: number } }) => {
           const val = getValue();
           const text = cellToString(val);
           // A long binary value is only shown in part, but copied as a whole
           const shown = binaryColumns?.includes(colIdx) && text.length > 66 ? `${text.slice(0, 66)}… (${text.length / 2 - 1} bytes)` : text;
-          const cellId = `${row.index}-${col}`;
+          const cellId = `${row.index}-${colIdx}`;
           const isCopied = copiedCell === cellId;
           return (
             <span
@@ -128,18 +134,6 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
       })),
     ],
     [colNames, binaryColumns, copiedCell, handleCellClick, filterTerm],
-  );
-
-  const data = useMemo<RowData[]>(
-    () =>
-      rows.map((row) => {
-        const obj: RowData = {};
-        colNames.forEach((col, i) => {
-          obj[col] = row[i];
-        });
-        return obj;
-      }),
-    [rows, colNames],
   );
 
   const [copyFeedback, setCopyFeedback] = useState('');
@@ -168,7 +162,7 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
   const exportInsert = useCallback(() => {
     downloadFile(resultSetToInsert(resultSet, providerType), `query-results-${timestamp()}.sql`, 'text/sql');
     setShowExportMenu(false);
-  }, [resultSet]);
+  }, [resultSet, providerType]);
 
   const copyAsJson = useCallback(() => {
     navigator.clipboard.writeText(resultSetToJson(resultSet))
@@ -182,7 +176,7 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
       .then(() => showFeedback('Copied as INSERT'))
       .catch(() => showFeedback('Copy failed'));
     setShowExportMenu(false);
-  }, [resultSet, showFeedback]);
+  }, [resultSet, providerType, showFeedback]);
 
   const copyAsMarkdown = useCallback(() => {
     navigator.clipboard.writeText(resultSetToMarkdown(resultSet))
@@ -259,9 +253,9 @@ export function QueryResultsGrid({ resultSet }: QueryResultsGridProps) {
         </span>
       </div>
       <DataTable
-        data={data}
+        data={rows}
         columns={columns}
-        searchable={data.length > 10}
+        searchable={rows.length > 10}
         searchPlaceholder="Filter results..."
         enableColumnResizing
         onFilterChange={setFilterTerm}

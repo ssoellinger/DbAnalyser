@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -52,7 +53,8 @@ try
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
     });
 
-    // CORS — allow Vite dev server (localhost:5173) and packaged Electron app (null origin from file://)
+    // CORS — allow Vite dev server (localhost:5173) and packaged Electron app (null origin from file://).
+    // Any website can send the null origin too, so this protects nothing: that is what ApiToken is for.
     builder.Services.AddCors(options =>
     {
         options.AddDefaultPolicy(policy =>
@@ -115,8 +117,29 @@ try
         await next();
     });
 
-    app.UseRateLimiter();
     app.UseCors();
+
+    var givenToken = Environment.GetEnvironmentVariable(ApiToken.EnvironmentVariable);
+    var token = string.IsNullOrWhiteSpace(givenToken) ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)) : givenToken;
+    if (token != givenToken)
+        Console.WriteLine($"Requests need the header \"Authorization: Bearer {token}\". Set {ApiToken.EnvironmentVariable} to choose the token.");
+    var apiToken = new ApiToken(token);
+    app.Use(async (context, next) =>
+    {
+        if (apiToken.Allows(context.Request))
+        {
+            await next();
+            return;
+        }
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new { error = "Not allowed. The API only answers the app that started it." });
+    });
+
+    // Without this, an API whose app crashed would stay and keep the port from the next one
+    if (args.FirstOrDefault(a => a.StartsWith("--parent=")) is { } parentArg && int.TryParse(parentArg["--parent=".Length..], out var parentId))
+        _ = StopWithParentAsync(parentId, app.Lifetime);
+
+    app.UseRateLimiter();
 
     app.MapHub<AnalysisHub>("/hubs/analysis");
     app.MapAnalysisEndpoints();
@@ -132,4 +155,18 @@ catch (Exception ex)
 finally
 {
     Log.CloseAndFlush();
+}
+
+static async Task StopWithParentAsync(int parentId, IHostApplicationLifetime lifetime)
+{
+    try
+    {
+        using var parent = System.Diagnostics.Process.GetProcessById(parentId);
+        await parent.WaitForExitAsync();
+    }
+    catch (ArgumentException)
+    {
+        // It is gone already
+    }
+    lifetime.StopApplication();
 }

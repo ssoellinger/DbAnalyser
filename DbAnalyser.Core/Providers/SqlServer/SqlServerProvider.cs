@@ -173,19 +173,33 @@ public class SqlServerProvider : IDbProvider
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
 
         var messages = new List<string>();
-        entry.Connection.InfoMessage += (_, e) => {
+        void AddMessage(object sender, SqlInfoMessageEventArgs e)
+        {
             if (!string.IsNullOrWhiteSpace(e.Message))
                 messages.Add(e.Message);
-        };
+        }
 
-        await using var cmd = new SqlCommand(sql, entry.Connection, entry.Transaction) { CommandTimeout = timeoutSeconds };
-        await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
+        entry.Connection.InfoMessage += AddMessage;
+        try
+        {
+            await using var cmd = new SqlCommand(sql, entry.Connection, entry.Transaction) { CommandTimeout = timeoutSeconds };
+            await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
+            var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
 
-        ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
+            ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
 
-        return new QueryExecutionResult(results, messages);
+            return new QueryExecutionResult(results, messages);
+        }
+        finally
+        {
+            entry.Connection.InfoMessage -= AddMessage;
+        }
     }
+
+    /// <summary>Many errors end a transaction, and so does a ROLLBACK in the SQL. The client forgets the connection then.</summary>
+    public Task<TransactionState> GetTransactionStateAsync(string txnId) => Task.FromResult(
+        _transactions.TryGetValue(txnId, out var entry) && entry.Transaction.Connection is { State: ConnectionState.Open }
+            ? TransactionState.Active : TransactionState.Ended);
 
     public async Task RollbackAllTransactionsAsync()
     {

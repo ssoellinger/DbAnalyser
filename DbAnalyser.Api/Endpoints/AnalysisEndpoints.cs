@@ -101,6 +101,18 @@ public static class AnalysisEndpoints
 
         // ── Transaction endpoints ──
 
+        group.MapGet("/query/{sessionId}/transaction", async (string sessionId, AnalysisSessionService sessionService) =>
+        {
+            var transaction = sessionService.GetActiveTransaction(sessionId);
+            var state = transaction is null ? TransactionState.Ended : await transaction.GetSettledStateAsync();
+            return Results.Ok(new
+            {
+                isOpen = state != TransactionState.Ended,
+                hasFailed = state == TransactionState.Failed,
+                database = transaction?.Database
+            });
+        });
+
         group.MapPost("/query/{sessionId}/transaction/begin", async (string sessionId, TransactionRequest? request, AnalysisSessionService sessionService, ILogger<AnalysisSessionService> logger, CancellationToken ct) =>
         {
             try
@@ -161,6 +173,8 @@ public static class AnalysisEndpoints
             var timeoutSeconds = request.TimeoutSeconds ?? 30;
             var connStr = sessionService.GetConnectionString(sessionId, request.Database) ?? provider.ConnectionString;
             var transaction = sessionService.GetActiveTransaction(sessionId);
+            if (request.InTransaction && transaction is null && !request.ShowPlan)
+                return Results.BadRequest(new { error = "The transaction is no longer open, so nothing was run. What was changed in it is rolled back." });
             if (transaction is { Database: not null } && !string.IsNullOrWhiteSpace(request.Database) && !request.ShowPlan
                 && !string.Equals(transaction.Database, request.Database, StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { error = $"The open transaction belongs to {transaction.Database}, but {request.Database} is selected. Commit or roll back first." });
@@ -172,7 +186,7 @@ public static class AnalysisEndpoints
             {
                 // A plan never runs the statement, so it does not belong to the transaction either
                 var execResult = transaction is not null && !request.ShowPlan
-                    ? await provider.ExecuteInTransactionAsync(transaction.Id, request.Sql, maxRows, timeoutSeconds, ct)
+                    ? await transaction.ExecuteAsync(request.Sql, maxRows, timeoutSeconds, ct)
                     : await provider.ExecuteQueryFullAsync(request.Sql, connStr, maxRows, timeoutSeconds, request.ShowPlan, request.ShowStats, ct);
                 sw.Stop();
 
@@ -224,7 +238,7 @@ public record ConnectRequest(string ConnectionString, string? ProviderType = "sq
 public record StartAnalysisRequest(string SessionId, List<string>? Analyzers = null, string? SignalRConnectionId = null);
 public record DisconnectRequest(string SessionId);
 public record RunAnalyzerRequest(string? SignalRConnectionId = null, bool Force = false, string? Database = null);
-public record ExecuteQueryRequest(string Sql, int? MaxRows = 1000, int? TimeoutSeconds = 30, string? Database = null, bool ShowPlan = false, bool ShowStats = false);
+public record ExecuteQueryRequest(string Sql, int? MaxRows = 1000, int? TimeoutSeconds = 30, string? Database = null, bool ShowPlan = false, bool ShowStats = false, bool InTransaction = false);
 public record TransactionRequest(string? Database = null);
 public record QueryResultSetDto(List<string> Columns, List<List<object?>> Rows, int TotalRowsReturned, bool Truncated, List<int>? BinaryColumns = null, List<int>? LongNumberColumns = null);
 public record QueryResponseDto(List<QueryResultSetDto> ResultSets, long ElapsedMs, string? Error, List<string>? Messages = null, string? ExecutionPlan = null);

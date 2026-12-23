@@ -32,6 +32,7 @@ public class SqlScriptTests
     [InlineData("SELECT count(*), lower(name) FROM users WHERE id IN (1, 2)", true)]
     [InlineData("SELECT archive_order(id) FROM orders", false)]
     [InlineData("SELECT \"Archive\"(id) FROM orders", false)]
+    [InlineData("SELECT audit.replace(id) FROM orders", false)]
     [InlineData("SELECT nextval('s') FROM orders", false)]
     [InlineData("SELECT E'it\\'s ; delete' FROM users", true)]
     [InlineData("SELECT $a$ it's; delete $a$ FROM users", true)]

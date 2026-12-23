@@ -73,6 +73,31 @@ public class RowLimitTests
     }
 
     [PostgresFact]
+    public async Task PostgreSql_KeepsWhatAViewWrites()
+    {
+        var connection = new TestFixture().PostgresConnectionString!;
+        await using var provider = new PostgreSqlProvider();
+        var name = $"dba_{Guid.NewGuid():N}"[..14];
+        try
+        {
+            await provider.ExecuteQueryFullAsync($"""
+                CREATE TABLE {name} (id integer);
+                CREATE FUNCTION {name}_f(i integer) RETURNS integer LANGUAGE sql AS $$ INSERT INTO {name} VALUES (i) RETURNING id $$;
+                CREATE VIEW {name}_v AS SELECT {name}_f(g) AS id FROM generate_series(1, 20000) g;
+                """, connection);
+
+            var result = await provider.ExecuteQueryFullAsync($"SELECT * FROM {name}_v", connection, maxRows: 10);
+
+            Assert.Equal(10, result.ResultSets[0].Rows.Count);
+            Assert.Equal(20000L, (await provider.ExecuteQueryFullAsync($"SELECT count(*) FROM {name}", connection)).ResultSets[0].Rows[0][0]);
+        }
+        finally
+        {
+            await provider.ExecuteQueryFullAsync($"DROP VIEW IF EXISTS {name}_v; DROP FUNCTION IF EXISTS {name}_f; DROP TABLE IF EXISTS {name}", connection);
+        }
+    }
+
+    [PostgresFact]
     public async Task PostgreSql_PlanRunsNothing()
     {
         var connection = new TestFixture().PostgresConnectionString!;

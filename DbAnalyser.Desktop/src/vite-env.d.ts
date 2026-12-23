@@ -5,6 +5,7 @@ declare const __APP_VERSION__: string;
 interface Window {
   electronAPI?: {
     apiPort: number;
+    apiToken: string;
     log: {
       info: (...args: unknown[]) => void;
       warn: (...args: unknown[]) => void;
