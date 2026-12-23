@@ -83,9 +83,19 @@ public class PostgreSqlProvider : IDbProvider
         // Plan-only mode: return only the plan
         if (showPlan)
         {
+            // EXPLAIN only covers the first statement, the ones after it would really run
+            if (SqlScript.HasSeveralStatements(sql, "postgresql"))
+            {
+                messages.Add("The execution plan is shown for one statement at a time. Select a single statement.");
+                return new QueryExecutionResult([], messages);
+            }
+
             await using var planDs = NpgsqlDataSource.Create(connectionString);
             await using var planConn = await planDs.OpenConnectionAsync(ct);
-            await using var planCmd = new NpgsqlCommand($"EXPLAIN {sql}", planConn) { CommandTimeout = timeoutSeconds };
+            await using var readOnly = await planConn.BeginTransactionAsync(ct); // never committed
+            await using (var readOnlyCmd = new NpgsqlCommand("SET TRANSACTION READ ONLY", planConn, readOnly))
+                await readOnlyCmd.ExecuteNonQueryAsync(ct);
+            await using var planCmd = new NpgsqlCommand($"EXPLAIN {sql}", planConn, readOnly) { CommandTimeout = timeoutSeconds };
             await using var planReader = await planCmd.ExecuteReaderAsync(ct);
 
             var planLines = new List<string>();
@@ -106,10 +116,10 @@ public class PostgreSqlProvider : IDbProvider
                 messages.Add(e.Notice.MessageText);
         };
 
-        var limitedSql = SqlRowLimiter.ApplyLimitForPostgreSql(sql, maxRows);
-        await using var cmd = new NpgsqlCommand(limitedSql, conn) { CommandTimeout = timeoutSeconds };
+        await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = timeoutSeconds };
         await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
+        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct,
+            SqlScript.IsPlainQuery(sql, "postgresql") ? cmd.Cancel : null);
 
         ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
 
@@ -130,16 +140,16 @@ public class PostgreSqlProvider : IDbProvider
     {
         if (!_transactions.TryRemove(txnId, out var entry))
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
-        await entry.Transaction.CommitAsync(ct);
-        await entry.Connection.DisposeAsync();
+        await using (entry.Connection)
+            await entry.Transaction.CommitAsync(ct);
     }
 
     public async Task RollbackTransactionAsync(string txnId, CancellationToken ct = default)
     {
         if (!_transactions.TryRemove(txnId, out var entry))
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
-        await entry.Transaction.RollbackAsync(ct);
-        await entry.Connection.DisposeAsync();
+        await using (entry.Connection)
+            await entry.Transaction.RollbackAsync(ct);
     }
 
     public async Task<QueryExecutionResult> ExecuteInTransactionAsync(string txnId, string sql, int maxRows = 1000, int timeoutSeconds = 30, CancellationToken ct = default)

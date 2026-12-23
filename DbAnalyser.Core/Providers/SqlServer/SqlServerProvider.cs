@@ -131,10 +131,10 @@ public class SqlServerProvider : IDbProvider
             await statsCmd.ExecuteNonQueryAsync(ct);
         }
 
-        var limitedSql = SqlRowLimiter.ApplyTopForSqlServer(sql, maxRows);
-        await using var cmd = new SqlCommand(limitedSql, conn) { CommandTimeout = timeoutSeconds };
+        await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = timeoutSeconds };
         await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
-        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct);
+        var results = await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct,
+            SqlScript.IsPlainQuery(sql, "sqlserver") ? cmd.Cancel : null);
 
         ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
 
@@ -155,16 +155,16 @@ public class SqlServerProvider : IDbProvider
     {
         if (!_transactions.TryRemove(txnId, out var entry))
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
-        await entry.Transaction.CommitAsync(ct);
-        await entry.Connection.DisposeAsync();
+        await using (entry.Connection)
+            await entry.Transaction.CommitAsync(ct);
     }
 
     public async Task RollbackTransactionAsync(string txnId, CancellationToken ct = default)
     {
         if (!_transactions.TryRemove(txnId, out var entry))
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
-        await entry.Transaction.RollbackAsync(ct);
-        await entry.Connection.DisposeAsync();
+        await using (entry.Connection)
+            await entry.Transaction.RollbackAsync(ct);
     }
 
     public async Task<QueryExecutionResult> ExecuteInTransactionAsync(string txnId, string sql, int maxRows = 1000, int timeoutSeconds = 30, CancellationToken ct = default)

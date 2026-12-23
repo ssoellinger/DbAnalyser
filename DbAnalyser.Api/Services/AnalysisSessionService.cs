@@ -39,7 +39,7 @@ public class AnalysisSessionService : IAsyncDisposable
         var cutoff = DateTime.UtcNow - SessionIdleTimeout;
         foreach (var (id, session) in _sessions)
         {
-            if (session.LastActivityUtc < cutoff && _sessions.TryRemove(id, out var removed))
+            if (session.LastActivityUtc < cutoff && session.RunningCalls == 0 && _sessions.TryRemove(id, out var removed))
             {
                 _logger.LogInformation("Cleaning up idle session {SessionId} (last activity: {LastActivity})",
                     id, removed.LastActivityUtc);
@@ -93,6 +93,7 @@ public class AnalysisSessionService : IAsyncDisposable
         if (!_sessions.TryGetValue(sessionId, out var session))
             throw new InvalidOperationException($"Session '{sessionId}' not found. Connect first.");
 
+        using var activity = new Activity(session);
         session.LastActivityUtc = DateTime.UtcNow;
         var analyzerNames = analyzers ?? ["schema", "profiling", "relationships", "quality", "usage"];
 
@@ -191,6 +192,7 @@ public class AnalysisSessionService : IAsyncDisposable
         if (!_sessions.TryGetValue(sessionId, out var session))
             throw new InvalidOperationException($"Session '{sessionId}' not found. Connect first.");
 
+        using var activity = new Activity(session);
         session.LastActivityUtc = DateTime.UtcNow;
         analyzerName = analyzerName.ToLowerInvariant();
         if (!AnalyzerDependencies.IsKnown(analyzerName))
@@ -416,10 +418,28 @@ public class AnalysisSessionService : IAsyncDisposable
         }
     }
 
-    public string? GetActiveTransactionId(string sessionId)
+    public ActiveTransaction? GetActiveTransaction(string sessionId) =>
+        _sessions.TryGetValue(sessionId, out var session) ? session.Transaction : null;
+
+    /// <summary>Keeps the session from being cleaned up as idle until the returned object is disposed.</summary>
+    public IDisposable? TrackActivity(string sessionId) =>
+        _sessions.TryGetValue(sessionId, out var session) ? new Activity(session) : null;
+
+    private sealed class Activity : IDisposable
     {
-        if (!_sessions.TryGetValue(sessionId, out var session)) return null;
-        return session.ActiveTransactionId;
+        private readonly SessionState _session;
+
+        public Activity(SessionState session)
+        {
+            _session = session;
+            Interlocked.Increment(ref session.RunningCalls);
+        }
+
+        public void Dispose()
+        {
+            _session.LastActivityUtc = DateTime.UtcNow;
+            Interlocked.Decrement(ref _session.RunningCalls);
+        }
     }
 
     public async Task<string> BeginTransactionAsync(string sessionId, string? database = null, CancellationToken ct = default)
@@ -427,7 +447,7 @@ public class AnalysisSessionService : IAsyncDisposable
         if (!_sessions.TryGetValue(sessionId, out var session))
             throw new InvalidOperationException($"Session '{sessionId}' not found.");
 
-        if (session.ActiveTransactionId is not null)
+        if (session.Transaction is not null)
             throw new InvalidOperationException("A transaction is already active. Commit or rollback first.");
 
         session.LastActivityUtc = DateTime.UtcNow;
@@ -436,34 +456,34 @@ public class AnalysisSessionService : IAsyncDisposable
             : session.ConnectionString;
 
         var txnId = await session.Provider.BeginTransactionAsync(connStr, ct);
-        session.ActiveTransactionId = txnId;
+        session.Transaction = new ActiveTransaction(txnId, string.IsNullOrWhiteSpace(database) ? null : database);
         return txnId;
     }
 
-    public async Task CommitTransactionAsync(string sessionId, CancellationToken ct = default)
+    public async Task CommitTransactionAsync(string sessionId)
     {
         if (!_sessions.TryGetValue(sessionId, out var session))
             throw new InvalidOperationException($"Session '{sessionId}' not found.");
 
-        if (session.ActiveTransactionId is null)
+        if (session.Transaction is not { } transaction)
             throw new InvalidOperationException("No active transaction.");
 
         session.LastActivityUtc = DateTime.UtcNow;
-        await session.Provider.CommitTransactionAsync(session.ActiveTransactionId, ct);
-        session.ActiveTransactionId = null;
+        session.Transaction = null; // also if it fails: the connection is closed then, which rolls back
+        await session.Provider.CommitTransactionAsync(transaction.Id);
     }
 
-    public async Task RollbackTransactionAsync(string sessionId, CancellationToken ct = default)
+    public async Task RollbackTransactionAsync(string sessionId)
     {
         if (!_sessions.TryGetValue(sessionId, out var session))
             throw new InvalidOperationException($"Session '{sessionId}' not found.");
 
-        if (session.ActiveTransactionId is null)
+        if (session.Transaction is not { } transaction)
             throw new InvalidOperationException("No active transaction.");
 
         session.LastActivityUtc = DateTime.UtcNow;
-        await session.Provider.RollbackTransactionAsync(session.ActiveTransactionId, ct);
-        session.ActiveTransactionId = null;
+        session.Transaction = null;
+        await session.Provider.RollbackTransactionAsync(transaction.Id);
     }
 
     public async Task DisconnectAsync(string sessionId)
@@ -568,9 +588,13 @@ public class AnalysisSessionService : IAsyncDisposable
         public bool IsServerMode { get; init; }
         public string ConnectionString { get; init; } = string.Empty;
         public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
-        public string? ActiveTransactionId { get; set; }
+        public ActiveTransaction? Transaction { get; set; }
+        public int RunningCalls;
     }
 }
+
+/// <param name="Database">Where it was started, or null for the default database of the connection.</param>
+public record ActiveTransaction(string Id, string? Database);
 
 public record ConnectResult(
     string SessionId,

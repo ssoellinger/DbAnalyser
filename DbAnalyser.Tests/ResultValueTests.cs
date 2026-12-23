@@ -20,4 +20,16 @@ public class ResultValueTests
         Assert.Equal("2026-12-22T10:00:00.0000000", ResultValue.ToJson(new DateTime(2026, 12, 22, 10, 0, 0)));
         Assert.Equal(5, ResultValue.ToJson(5));
     }
+
+    [Fact]
+    public void ToJson_SendsNumbersThatJavaScriptWouldRoundAsText()
+    {
+        Assert.Equal(9007199254740991L, ResultValue.ToJson(9007199254740991L));
+        Assert.Equal("9007199254740993", ResultValue.ToJson(9007199254740993L));
+        Assert.Equal("-9223372036854775808", ResultValue.ToJson(long.MinValue));
+        Assert.Equal(1234567.89m, ResultValue.ToJson(1234567.89m));
+        Assert.Equal(1000000000000000000000m, ResultValue.ToJson(1000000000000000000000m)); // one digit
+        Assert.Equal("12345678901234567.89", ResultValue.ToJson(12345678901234567.89m));
+        Assert.Equal("NaN", ResultValue.ToJson(double.NaN));
+    }
 }

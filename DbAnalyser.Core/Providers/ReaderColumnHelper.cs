@@ -9,6 +9,11 @@ namespace DbAnalyser.Providers;
 /// </summary>
 public static class ReaderColumnHelper
 {
+    private const string TruncatedKey = "Truncated";
+
+    /// <summary>Whether the result had more rows than were read.</summary>
+    public static bool IsTruncated(DataTable table) => table.ExtendedProperties.ContainsKey(TruncatedKey);
+
     public static void AddColumnsFromReader(DataTable table, DbDataReader reader)
     {
         var names = new string[reader.FieldCount];
@@ -98,7 +103,11 @@ public static class ReaderColumnHelper
     /// Read all result sets from a reader into DataTables, capping each at maxRows.
     /// Handles columns (with duplicate resolution) and row reading in one place.
     /// </summary>
-    public static async Task<List<DataTable>> ReadResultSetsAsync(DbDataReader reader, int maxRows, CancellationToken ct = default)
+    /// <param name="stopEarly">
+    /// Tells the database to stop once there are enough rows. Without it, the statement runs to its end,
+    /// which is needed for everything that may do more than read.
+    /// </param>
+    public static async Task<List<DataTable>> ReadResultSetsAsync(DbDataReader reader, int maxRows, CancellationToken ct = default, Action? stopEarly = null)
     {
         var results = new List<DataTable>();
 
@@ -117,6 +126,15 @@ public static class ReaderColumnHelper
             }
 
             results.Add(table);
+            if (rowCount == maxRows && await reader.ReadAsync(ct))
+            {
+                table.ExtendedProperties[TruncatedKey] = true;
+                if (stopEarly is not null)
+                {
+                    stopEarly();
+                    break;
+                }
+            }
         } while (await reader.NextResultAsync(ct));
 
         return results;

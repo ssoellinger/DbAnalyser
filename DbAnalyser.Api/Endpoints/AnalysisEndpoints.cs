@@ -115,30 +115,32 @@ public static class AnalysisEndpoints
             }
         });
 
-        group.MapPost("/query/{sessionId}/transaction/commit", async (string sessionId, AnalysisSessionService sessionService, ILogger<AnalysisSessionService> logger, CancellationToken ct) =>
+        group.MapPost("/query/{sessionId}/transaction/commit", async (string sessionId, AnalysisSessionService sessionService, ILogger<AnalysisSessionService> logger) =>
         {
             try
             {
-                await sessionService.CommitTransactionAsync(sessionId, ct);
+                await sessionService.CommitTransactionAsync(sessionId);
                 logger.LogInformation("Transaction committed for session {SessionId}", sessionId);
                 return Results.Ok(new { message = "Transaction committed." });
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex)
             {
+                logger.LogWarning(ex, "Could not commit the transaction of session {SessionId}", sessionId);
                 return Results.BadRequest(new { error = ex.Message });
             }
         });
 
-        group.MapPost("/query/{sessionId}/transaction/rollback", async (string sessionId, AnalysisSessionService sessionService, ILogger<AnalysisSessionService> logger, CancellationToken ct) =>
+        group.MapPost("/query/{sessionId}/transaction/rollback", async (string sessionId, AnalysisSessionService sessionService, ILogger<AnalysisSessionService> logger) =>
         {
             try
             {
-                await sessionService.RollbackTransactionAsync(sessionId, ct);
+                await sessionService.RollbackTransactionAsync(sessionId);
                 logger.LogInformation("Transaction rolled back for session {SessionId}", sessionId);
                 return Results.Ok(new { message = "Transaction rolled back." });
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex)
             {
+                logger.LogWarning(ex, "Could not roll back the transaction of session {SessionId}", sessionId);
                 return Results.BadRequest(new { error = ex.Message });
             }
         });
@@ -158,13 +160,19 @@ public static class AnalysisEndpoints
             var maxRows = request.MaxRows is > 0 ? request.MaxRows.Value : int.MaxValue;
             var timeoutSeconds = request.TimeoutSeconds ?? 30;
             var connStr = sessionService.GetConnectionString(sessionId, request.Database) ?? provider.ConnectionString;
-            var activeTxnId = sessionService.GetActiveTransactionId(sessionId);
+            var transaction = sessionService.GetActiveTransaction(sessionId);
+            if (transaction is { Database: not null } && !string.IsNullOrWhiteSpace(request.Database) && !request.ShowPlan
+                && !string.Equals(transaction.Database, request.Database, StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = $"The open transaction belongs to {transaction.Database}, but {request.Database} is selected. Commit or roll back first." });
+
+            using var activity = sessionService.TrackActivity(sessionId);
             var sw = Stopwatch.StartNew();
 
             try
             {
-                var execResult = activeTxnId is not null
-                    ? await provider.ExecuteInTransactionAsync(activeTxnId, request.Sql, maxRows, timeoutSeconds, ct)
+                // A plan never runs the statement, so it does not belong to the transaction either
+                var execResult = transaction is not null && !request.ShowPlan
+                    ? await provider.ExecuteInTransactionAsync(transaction.Id, request.Sql, maxRows, timeoutSeconds, ct)
                     : await provider.ExecuteQueryFullAsync(request.Sql, connStr, maxRows, timeoutSeconds, request.ShowPlan, request.ShowStats, ct);
                 sw.Stop();
 
@@ -183,12 +191,18 @@ public static class AnalysisEndpoints
                     var binaryColumns = Enumerable.Range(0, table.Columns.Count)
                         .Where(i => table.Columns[i].DataType == typeof(byte[])).ToList();
 
+                    // The same for numbers that are sent as text because they are too long
+                    var longNumberColumns = Enumerable.Range(0, table.Columns.Count)
+                        .Where(i => table.Columns[i].DataType is var type && (type == typeof(long) || type == typeof(ulong) || type == typeof(decimal))
+                            && rows.Any(row => row[i] is string)).ToList();
+
                     resultSets.Add(new QueryResultSetDto(
                         columns,
                         rows,
                         table.Rows.Count,
-                        table.Rows.Count >= maxRows,
-                        binaryColumns.Count > 0 ? binaryColumns : null));
+                        ReaderColumnHelper.IsTruncated(table),
+                        binaryColumns.Count > 0 ? binaryColumns : null,
+                        longNumberColumns.Count > 0 ? longNumberColumns : null));
                 }
 
                 logger.LogInformation("Query executed for session {SessionId}: {ResultSets} result set(s), {ElapsedMs}ms",
@@ -212,5 +226,5 @@ public record DisconnectRequest(string SessionId);
 public record RunAnalyzerRequest(string? SignalRConnectionId = null, bool Force = false, string? Database = null);
 public record ExecuteQueryRequest(string Sql, int? MaxRows = 1000, int? TimeoutSeconds = 30, string? Database = null, bool ShowPlan = false, bool ShowStats = false);
 public record TransactionRequest(string? Database = null);
-public record QueryResultSetDto(List<string> Columns, List<List<object?>> Rows, int TotalRowsReturned, bool Truncated, List<int>? BinaryColumns = null);
+public record QueryResultSetDto(List<string> Columns, List<List<object?>> Rows, int TotalRowsReturned, bool Truncated, List<int>? BinaryColumns = null, List<int>? LongNumberColumns = null);
 public record QueryResponseDto(List<QueryResultSetDto> ResultSets, long ElapsedMs, string? Error, List<string>? Messages = null, string? ExecutionPlan = null);

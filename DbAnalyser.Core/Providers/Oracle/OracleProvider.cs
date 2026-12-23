@@ -187,8 +187,7 @@ public class OracleProvider : IDbProvider
         {
             try
             {
-                var sql = SqlRowLimiter.ApplyRowLimitForOracle(statements[i], maxRows);
-                await using var cmd = new OracleCommand(sql, conn) { CommandTimeout = timeoutSeconds };
+                await using var cmd = new OracleCommand(statements[i], conn) { CommandTimeout = timeoutSeconds };
                 await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.KeyInfo, ct);
                 results.AddRange(await ReaderColumnHelper.ReadResultSetsAsync(reader, maxRows, ct));
                 ReaderColumnHelper.AddRecordsAffectedMessage(reader, messages);
@@ -318,16 +317,16 @@ public class OracleProvider : IDbProvider
     {
         if (!_transactions.TryRemove(txnId, out var entry))
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
-        entry.Transaction.Commit();
-        await entry.Connection.DisposeAsync();
+        await using (entry.Connection)
+            entry.Transaction.Commit();
     }
 
     public async Task RollbackTransactionAsync(string txnId, CancellationToken ct = default)
     {
         if (!_transactions.TryRemove(txnId, out var entry))
             throw new InvalidOperationException($"Transaction '{txnId}' not found.");
-        entry.Transaction.Rollback();
-        await entry.Connection.DisposeAsync();
+        await using (entry.Connection)
+            entry.Transaction.Rollback();
     }
 
     public async Task<QueryExecutionResult> ExecuteInTransactionAsync(string txnId, string sql, int maxRows = 1000, int timeoutSeconds = 30, CancellationToken ct = default)
