@@ -1,8 +1,14 @@
 # DbAnalyser
 
-A database analysis and visualization tool that provides deep insights into structure, quality, performance, and relationships across SQL Server, PostgreSQL and Oracle databases.
+**Analyse and visualize SQL Server, PostgreSQL and Oracle databases.** DbAnalyser shows how tables, views, procedures and functions depend on each other, what may break when you change one, and where indexes, keys and schema quality can be improved.
 
-Available as a **desktop app** (Electron) with interactive visualizations or as a **CLI** for headless report generation.
+**[Download for Windows](https://github.com/ssoellinger/DbAnalyser/releases/latest)** as installer or portable zip.
+
+![3D dependency graph of a SQL Server database](docs/images/3d-explorer.png)
+
+![SQL editor with object browser and query results](docs/images/sql-editor.png)
+
+Available as a **desktop app** with interactive visualizations, as a **CLI** for reports, and as an **MCP server** for AI assistants.
 
 ## Features
 
