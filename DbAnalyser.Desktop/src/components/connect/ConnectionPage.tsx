@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../../hooks/useStore';
 import { api } from '../../api/client';
+import { retryUntilReady } from '../../api/retry';
 import { ConnectionForm, DEFAULT_FIELDS, parseConnectionString, buildConnectionString } from './ConnectionForm';
 import { ConnectionHistory } from './ConnectionHistory';
 import type { ConnectionFields } from './ConnectionForm';
@@ -25,11 +26,7 @@ export function ConnectionPage() {
 
   useEffect(() => { loadHistory(); }, [loadHistory]);
 
-  useEffect(() => {
-    api.getProviders()
-      .then(({ providers }) => setAvailableProviders(providers))
-      .catch(() => { /* API not ready yet — keep default */ });
-  }, []);
+  useEffect(() => retryUntilReady(api.getProviders, ({ providers }) => setAvailableProviders(providers)), []);
 
   const handleSelectHistory = async (entry: ConnectionHistoryEntry) => {
     // Decrypt credentials from OS credential store
@@ -82,7 +79,7 @@ export function ConnectionPage() {
     <div className="min-h-screen bg-bg-primary flex flex-col items-center justify-between pt-12 p-8">
       <div className="w-full max-w-lg space-y-6">
         <div className="flex justify-center mb-4">
-          <img src="/logo.svg" alt="DB Analyser" className="h-36" />
+          <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="DB Analyser" className="h-36" />
         </div>
 
         {availableProviders.length > 1 && (
