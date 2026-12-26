@@ -234,7 +234,7 @@ function Dependency3DInner() {
         <p className="flex gap-3">
           {types.map((type) => <span key={type} className="flex items-center gap-1"><Dot type={type} />{type}</span>)}
         </p>
-        <p className="ml-auto">Object: click to select, double-click to go there, drag to move it · Picture: drag to rotate, right drag to shift, wheel to zoom · W A S D, Q E to fly (Shift: faster)</p>
+        <p className="ml-auto">Object: hover for its name, click to select, double-click to go there, drag to move · Picture: drag to rotate, right drag to shift, wheel to zoom · WASD, QE to fly (Shift: faster)</p>
       </div>
     </div>
   );

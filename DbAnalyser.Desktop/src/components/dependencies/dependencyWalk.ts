@@ -132,7 +132,8 @@ function pickNearest({ uses }: Adjacency, all: WalkNode[], maxNodes: number): Wa
 export interface Point { x: number; y: number; z: number }
 
 const LEVEL_HEIGHT = 80;
-const SPACING = 45;
+/** Wide rings use the width of the picture and leave space for the names. */
+const SPACING = 65;
 
 /** Every level is a flat disc of rings around the axis through the centre, with linked objects close together. */
 export function placeNodes(nodes: WalkNode[], links: Walk['links'] = []): Map<string, Point> {
@@ -203,11 +204,14 @@ function shortenLinks(levels: WalkNode[][], links: Walk['links'], places: Map<st
   ids.forEach((id, i) => places.set(id, at[i]));
 }
 
+/** How far the camera looks down, in radians. Flat enough to tell the levels apart, steep enough to see into the rings. */
+const CAMERA_ANGLE = 0.42;
+
 /** Camera that looks slightly down on the points and is just far enough away to see them all. */
 export function frame(points: Point[], fieldOfView: number, aspect: number): { position: Point; target: Point } {
   const heights = points.map((p) => p.y);
   const middle = (Math.min(...heights) + Math.max(...heights)) / 2;
-  const [up, back] = [Math.sin(0.3), Math.cos(0.3)];
+  const [up, back] = [Math.sin(CAMERA_ANGLE), Math.cos(CAMERA_ANGLE)];
   const tan = Math.tan((fieldOfView * Math.PI) / 360);
   const margin = 30; // for the objects themselves and their names
 

@@ -3,6 +3,7 @@ import ForceGraph3D, { type ForceGraph3DInstance, type NodeObject } from '3d-for
 import { CanvasTexture, Group, LinearFilter, Mesh, MeshLambertMaterial, type PerspectiveCamera, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { OBJECT_TYPE_COLORS } from '../../api/types';
 import type { Arrangement } from './arrangements';
+import { labelOffset, placeLabels, type LabelledObject, type Side } from './labels';
 import { frame, placeNodes, type Point, type Walk, type WalkNode } from './dependencyWalk';
 
 type GraphNode = NodeObject & WalkNode & { id: string };
@@ -11,10 +12,12 @@ type Link = Walk['links'][number];
 /** How strongly something is drawn that has nothing to do with the selected object. */
 const DIMMED = 0.1;
 
-/** Up to this many objects all show their name. Of more, only the nearest do and the others on hover. */
-const MAX_LABELS = 40;
-const LABELS_AMONG_MANY = 25;
 const FLIGHT_MS = 800;
+/** Height of a name on the screen in pixels, whatever the size of the window. */
+const LABEL_HEIGHT = 20;
+const STRONG_LABEL_HEIGHT = 25;
+/** Part of the way that a name fades in or out per frame. */
+const LABEL_FADE = 0.2;
 /** A shorter move is a click with an unsteady hand. */
 const MIN_DRAG_PIXELS = 5;
 
@@ -103,10 +106,12 @@ function createLabel(text: string, strong: boolean): Sprite {
   texture.generateMipmaps = false;
   // Names stay readable at any distance and when another object is in front of them
   const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, transparent: true, sizeAttenuation: false }));
-  const height = strong ? 0.032 : 0.026;
-  sprite.scale.set((height * canvas.width) / canvas.height, height, 1);
-  sprite.center.set(0.5, 0);
+  sprite.material.opacity = 0; // arrangeLabels finds a place for it and shows it
+  sprite.visible = false;
+  sprite.userData = { aspect: canvas.width / canvas.height, height: strong ? STRONG_LABEL_HEIGHT : LABEL_HEIGHT };
   sprite.renderOrder = 1;
+  // three.js also hits what is not visible, so a hidden name would take the clicks meant for what is behind it
+  sprite.raycast = (raycaster, hits) => { if (sprite.visible) Sprite.prototype.raycast.call(sprite, raycaster, hits); };
   return sprite;
 }
 
@@ -131,11 +136,55 @@ function styleObject(group: Group, node: WalkNode, look: { dimmed: boolean; sele
   }
   ball.material.opacity = opacity;
   ball.scale.setScalar(look.selected ? 1.5 : 1);
-  if (label) label.visible = look.label;
-  else if (look.label) {
-    const created = createLabel(node.id.split('.').pop() ?? node.id, node.level === 0);
-    created.position.y = (node.level === 0 ? 9 : 5) * 1.5 + 1;
-    group.add(created);
+  group.userData = { wantsLabel: look.label, isDimmed: look.dimmed, isSelected: look.selected, isCentre: node.level === 0 };
+  if (!label && look.label) group.add(createLabel(node.id.split('.').pop() ?? node.id, node.level === 0));
+}
+
+/** Puts every name where it covers nothing, as seen from the camera. Names without space are hidden. */
+function arrangeLabels(groups: Map<string, Group>, camera: PerspectiveCamera, picture: { width: number; height: number }, hovered: string | null) {
+  const focalLength = picture.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
+  const seen: (LabelledObject & { group: Group; distance: number })[] = [];
+  for (const [id, group] of groups) {
+    const [ball, label] = group.children as [Mesh<SphereGeometry>, Sprite | undefined];
+    const { wantsLabel, isDimmed, isSelected, isCentre } = group.userData;
+    const place = group.position.clone().applyMatrix4(camera.matrixWorldInverse);
+    const distance = -place.z;
+    const isVisible = distance > camera.near;
+    if (label && !(wantsLabel && isVisible)) {
+      label.visible = false;
+      label.material.opacity = 0;
+      label.userData.side = undefined;
+    }
+    if (!isVisible || (isDimmed && !wantsLabel)) continue;
+    const height = label && wantsLabel ? label.userData.height : 0;
+    seen.push({
+      id, group, distance, height,
+      x: picture.width / 2 + (place.x / distance) * focalLength,
+      y: picture.height / 2 - (place.y / distance) * focalLength,
+      radius: (ball.geometry.parameters.radius * ball.scale.x / distance) * focalLength,
+      width: label ? height * label.userData.aspect : 0,
+      side: label?.userData.side,
+      isRequired: isCentre || isSelected || id === hovered,
+    });
+  }
+  // Names that are there already stay, so that they do not flicker while the picture turns
+  const rank = (o: typeof seen[number]) => (o.isRequired ? 0 : o.side ? 1 : 2);
+  seen.sort((a, b) => rank(a) - rank(b) || a.distance - b.distance);
+
+  const sides = placeLabels(seen, picture);
+  for (const object of seen) {
+    const label = object.group.children[1] as Sprite | undefined;
+    if (!label || object.width === 0) continue;
+    const side = sides.get(object.id);
+    label.userData.side = side;
+    const { opacity } = label.material;
+    label.material.opacity = side ? Math.min(1, opacity + LABEL_FADE) : Math.max(0, opacity - LABEL_FADE);
+    label.visible = label.material.opacity > 0;
+    label.scale.set(object.width / focalLength, object.height / focalLength, 1);
+    if (side) label.userData.shownAt = side;
+    // The sprite sits in the middle of the object and is moved by its anchor, which is in parts of its own size
+    const offset = labelOffset(object, (label.userData.shownAt as Side | undefined) ?? 'above');
+    label.center.set(0.5 - offset.x / object.width, 0.5 + offset.y / object.height);
   }
 }
 
@@ -166,18 +215,11 @@ export function WalkGraph3D({ walk, selected, showImpact, arrangement, layoutVer
 
   const linked = new Set(walk.links.flatMap(({ from, to }) => from === selected ? [to] : to === selected ? [from] : []));
   const hasSelection = walk.nodes.some((n) => n.id === selected);
-  // Among many objects only the nearest show their name, and those next to the selected one
-  const labelled = new Set(
-    (hasSelection ? walk.nodes.filter((n) => n.id === selected || linked.has(n.id)) : walk.nodes)
-      .slice(0, walk.nodes.length <= MAX_LABELS || hasSelection ? MAX_LABELS : LABELS_AMONG_MANY)
-      .map((n) => n.id),
-  );
-  if (hasSelection) labelled.add(selected!);
-  const styleNode = (group: Group, node: WalkNode) => styleObject(group, node, {
-    dimmed: hasSelection && node.id !== selected && !linked.has(node.id),
-    selected: node.id === selected,
-    label: labelled.has(node.id),
-  });
+  const styleNode = (group: Group, node: WalkNode) => {
+    const dimmed = hasSelection && node.id !== selected && !linked.has(node.id);
+    // Which of the names really have space is up to arrangeLabels
+    styleObject(group, node, { dimmed, selected: node.id === selected, label: !dimmed });
+  };
   const styleNodeRef = useRef(styleNode);
   styleNodeRef.current = styleNode;
 
@@ -236,10 +278,18 @@ export function WalkGraph3D({ walk, selected, showImpact, arrangement, layoutVer
     const observer = new ResizeObserver(() => graph.width(container.clientWidth).height(container.clientHeight));
     observer.observe(container);
     const stopFlying = enableFlying(graph, container);
+    let labelling = 0;
+    const label = () => {
+      const picture = { width: container.clientWidth, height: container.clientHeight };
+      if (picture.width > 0 && picture.height > 0) arrangeLabels(groupsRef.current, graph.camera() as PerspectiveCamera, picture, hoveredRef.current);
+      labelling = requestAnimationFrame(label);
+    };
+    labelling = requestAnimationFrame(label);
     const onDoubleClick = () => { if (hoveredRef.current) handlersRef.current.onWalk(hoveredRef.current); };
     container.addEventListener('dblclick', onDoubleClick);
     return () => {
       stopFlying();
+      cancelAnimationFrame(labelling);
       container.removeEventListener('dblclick', onDoubleClick);
       observer.disconnect();
       graph._destructor();
