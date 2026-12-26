@@ -267,4 +267,4 @@ Connect to a SQL Server instance without specifying a database to analyze all us
 
 ## License
 
-All rights reserved.
+[MIT](LICENSE)

@@ -3,6 +3,7 @@
   "version": "0.5.0",
   "description": "DbAnalyser Desktop - Database analysis and visualization tool",
   "author": "SiSoe",
+  "license": "MIT",
   "main": ".vite/build/main.cjs",
   "scripts": {
     "dev": "electron-forge start",
