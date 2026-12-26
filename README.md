@@ -4,7 +4,7 @@
 
 **[Download for Windows](https://github.com/ssoellinger/DbAnalyser/releases/latest)** as installer or portable zip.
 
-![3D dependency graph of a SQL Server database](docs/images/3d-explorer.png)
+![What breaks? shows in 3D which views, procedures and functions a change of a table can reach](docs/images/what-breaks.gif)
 
 ![SQL editor with object browser and query results](docs/images/sql-editor.png)
 
